@@ -35,6 +35,12 @@ export const NAV_ITEMS = [
     icon: "Upload" as const,
   },
   {
+    label: "OpenLeads",
+    href: "/openleads",
+    icon: "SquareTerminal" as const,
+    beta: true,
+  },
+  {
     label: "Appels",
     href: "/telephony",
     icon: "Phone" as const,

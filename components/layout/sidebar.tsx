@@ -18,6 +18,7 @@ import {
   Phone,
   Radar,
   Search,
+  SquareTerminal,
   Upload,
   X,
 } from "lucide-react";
@@ -38,6 +39,7 @@ const iconMap = {
   Radar,
   Phone,
   Bot,
+  SquareTerminal,
 } as const;
 
 // ─── shared nav list ───────────────────────────────────────────────────────
