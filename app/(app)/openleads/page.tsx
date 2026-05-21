@@ -5,8 +5,28 @@ export const metadata = {
   title: "LaHaut Agent — Interface",
 };
 
+const DEFAULT_OPENLEADS_URL = "https://lahautagent.lahautagency.fr";
+const MARKETING_HOSTS = new Set(["lahautagency.fr", "www.lahautagency.fr"]);
+
+function resolveOpenLeadsUrl() {
+  const configuredUrl = process.env.NEXT_PUBLIC_OPENLEADS_URL?.trim();
+  if (!configuredUrl) {
+    return DEFAULT_OPENLEADS_URL;
+  }
+
+  try {
+    const url = new URL(configuredUrl);
+    if (MARKETING_HOSTS.has(url.hostname)) {
+      return DEFAULT_OPENLEADS_URL;
+    }
+    return url.toString().replace(/\/$/, "");
+  } catch {
+    return DEFAULT_OPENLEADS_URL;
+  }
+}
+
 export default function OpenLeadsPage() {
-  const openLeadsUrl = process.env.NEXT_PUBLIC_OPENLEADS_URL;
+  const openLeadsUrl = resolveOpenLeadsUrl();
 
   return (
     <div className="animate-fade-in -mx-4 -mt-8 flex h-[calc(100vh-56px)] flex-col sm:-mx-6 sm:-mt-10 md:-mx-8 md:-mt-10 xl:-mx-10">
