@@ -26,6 +26,7 @@ const SESSION_FILE = `${DATA_DIR}/telegram-sessions.json`;
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const AGENT_USER_ID = process.env.AGENT_USER_ID;
+const BRIDGE_VERSION = "telegram-final-only-2026-05-21";
 
 if (ALLOWED.length === 0) {
   console.warn("[bridge] ⚠ TELEGRAM_ALLOWED_USER_IDS vide — TOUT LE MONDE peut parler au bot.");
@@ -324,6 +325,7 @@ async function pollLoop(): Promise<void> {
 }
 
 sessions = await loadSessions();
+console.log("[bridge] version:", BRIDGE_VERSION, "pid:", process.pid);
 console.log("[bridge] sessions chargées:", Object.keys(sessions).length);
 console.log("[bridge] allowlist:", ALLOWED.length ? ALLOWED.join(",") : "OUVERT À TOUS");
 console.log("[bridge] OPENCODE_URL:", OC_URL);
