@@ -1,61 +1,84 @@
-import { PageHeader } from "@/components/ui/page-header";
-import { Panel } from "@/components/ui/panel";
-import { ExternalLink, SquareTerminal } from "lucide-react";
+import Image from "next/image";
+import { ExternalLink } from "lucide-react";
+
+export const metadata = {
+  title: "LaHaut Agent — Interface",
+};
 
 export default function OpenLeadsPage() {
   const openLeadsUrl = process.env.NEXT_PUBLIC_OPENLEADS_URL;
 
   return (
-    <div className="animate-fade-in">
-      <PageHeader
-        eyebrow="OpenLeads"
-        title="OpenLeads Agent"
-        description="Interface agent basée sur OpenCode/OpenClaude. Le backend original reste inchangé pour cette première intégration."
-      />
+    <div className="animate-fade-in -mx-4 -mt-8 flex h-[calc(100vh-56px)] flex-col sm:-mx-6 sm:-mt-10 md:-mx-8 md:-mt-10 xl:-mx-10">
+      {/* Thin branded top bar */}
+      <div className="flex shrink-0 items-center justify-between border-b border-border bg-card px-4 py-2.5">
+        <div className="flex items-center gap-2.5">
+          <Image
+            src="/lahaut-agent-logo.png"
+            alt="LaHaut Agent"
+            width={28}
+            height={28}
+            className="h-7 w-7 rounded-sm object-contain"
+            priority
+          />
+          <div className="flex items-baseline gap-2">
+            <span className="font-display text-sm font-semibold text-foreground">
+              LaHaut Agent
+            </span>
+            <span className="hidden text-[10px] font-medium uppercase tracking-widest text-muted-foreground sm:inline">
+              Interface avancée
+            </span>
+          </div>
+        </div>
 
+        {openLeadsUrl && (
+          <a
+            href={openLeadsUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 rounded border border-border px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+          >
+            <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.5} />
+            Plein écran
+          </a>
+        )}
+      </div>
+
+      {/* Content */}
       {!openLeadsUrl ? (
-        <Panel padding="lg" className="rounded-sm">
-          <div className="flex max-w-2xl items-start gap-4">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-border">
-              <SquareTerminal className="h-5 w-5 text-muted-foreground" strokeWidth={1.5} />
-            </div>
+        <div className="flex flex-1 items-center justify-center">
+          <div className="flex max-w-md flex-col items-center gap-4 text-center px-6">
+            <Image
+              src="/lahaut-agent-logo.png"
+              alt="LaHaut Agent"
+              width={56}
+              height={56}
+              className="h-14 w-14 rounded-lg object-contain opacity-60"
+            />
             <div>
-              <h2 className="text-base font-semibold text-foreground">
-                Configure l&apos;URL de l&apos;interface OpenLeads
+              <h2 className="font-display text-lg font-semibold text-foreground">
+                Interface non configurée
               </h2>
-              <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                Ajoute <code className="font-mono text-foreground">NEXT_PUBLIC_OPENLEADS_URL</code> dans
-                l&apos;environnement du site, par exemple l&apos;URL où tourne l&apos;interface OpenCode/OpenClaude sur le VPS.
+              <p className="mt-2 text-sm text-muted-foreground">
+                Ajoute{" "}
+                <code className="font-mono text-xs text-foreground">
+                  NEXT_PUBLIC_OPENLEADS_URL
+                </code>{" "}
+                dans le <code className="font-mono text-xs text-foreground">.env.local</code> du VPS.
               </p>
-              <pre className="mt-4 overflow-x-auto border border-border bg-muted/30 p-4 text-xs text-foreground">
-                NEXT_PUBLIC_OPENLEADS_URL=https://openleads.lahaut.agency
+              <pre className="mt-4 rounded border border-border bg-muted/30 p-3 text-left text-xs text-foreground">
+                NEXT_PUBLIC_OPENLEADS_URL=https://lahautagent.lahautagency.fr
               </pre>
             </div>
           </div>
-        </Panel>
-      ) : (
-        <div className="space-y-4">
-          <div className="flex justify-end">
-            <a
-              href={openLeadsUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-2 border border-border px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
-            >
-              <ExternalLink className="h-4 w-4" strokeWidth={1.5} />
-              Open in new tab
-            </a>
-          </div>
-
-          <div className="h-[calc(100vh-13rem)] min-h-[640px] overflow-hidden border border-border bg-card">
-            <iframe
-              src={openLeadsUrl}
-              title="OpenLeads interface"
-              className="h-full w-full"
-              allow="clipboard-read; clipboard-write"
-            />
-          </div>
         </div>
+      ) : (
+        <iframe
+          src={openLeadsUrl}
+          title="LaHaut Agent — Interface OpenCode"
+          className="flex-1 border-0 bg-background"
+          allow="clipboard-read; clipboard-write"
+        />
       )}
     </div>
   );
