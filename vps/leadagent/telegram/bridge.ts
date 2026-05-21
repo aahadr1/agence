@@ -26,7 +26,7 @@ const SESSION_FILE = `${DATA_DIR}/telegram-sessions.json`;
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const AGENT_USER_ID = process.env.AGENT_USER_ID;
-const BRIDGE_VERSION = "telegram-final-only-2026-05-21.2";
+const BRIDGE_VERSION = "telegram-final-only-2026-05-21.3";
 
 if (ALLOWED.length === 0) {
   console.warn("[bridge] ⚠ TELEGRAM_ALLOWED_USER_IDS vide — TOUT LE MONDE peut parler au bot.");
@@ -55,6 +55,8 @@ if (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
   } catch (e) {
     console.warn("[bridge] Supabase init skipped:", (e as Error).message);
   }
+} else {
+  console.warn("[bridge] Supabase sync disabled: SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY missing");
 }
 
 // ─── Sessions persistées ─────────────────────────────────────────────────────
@@ -165,6 +167,7 @@ async function getSessionId(chatId: number): Promise<string> {
   if (!id) throw new Error("session.create failed");
   sessions[key] = id;
   await saveSessions(sessions);
+  console.log("[bridge] session created chat=" + chatId + " session=" + id);
   return id;
 }
 
@@ -174,12 +177,23 @@ async function resetSession(chatId: number, title = "Nouvelle session"): Promise
   if (!id) throw new Error("session.create failed");
   sessions[String(chatId)] = id;
   await saveSessions(sessions);
+  console.log("[bridge] reset chat=" + chatId + " session=" + id);
   await syncWebChat(id, title);
   return id;
 }
 
 async function syncWebChat(sessionId: string, prompt: string): Promise<void> {
-  if (!supabase || !AGENT_USER_ID) return;
+  if (!supabase || !AGENT_USER_ID) {
+    console.warn(
+      "[bridge] agent_chats sync skipped session=" +
+        sessionId +
+        " supabase=" +
+        Boolean(supabase) +
+        " agentUser=" +
+        Boolean(AGENT_USER_ID),
+    );
+    return;
+  }
 
   const { data: existing, error: selectError } = await supabase
     .from("agent_chats")
@@ -200,6 +214,7 @@ async function syncWebChat(sessionId: string, prompt: string): Promise<void> {
       .update({ last_message_at: now })
       .eq("id", existing.id);
     if (error) console.error("[bridge] agent_chats update:", error.message);
+    else console.log("[bridge] agent_chats updated id=" + existing.id + " session=" + sessionId);
     return;
   }
 
@@ -211,6 +226,7 @@ async function syncWebChat(sessionId: string, prompt: string): Promise<void> {
     last_message_at: now,
   });
   if (error) console.error("[bridge] agent_chats insert:", error.message);
+  else console.log("[bridge] agent_chats inserted session=" + sessionId);
 }
 
 // ─── Message utilisateur ─────────────────────────────────────────────────────
@@ -222,6 +238,7 @@ async function handleMessage(msg: Record<string, unknown>): Promise<void> {
   const text = ((msg.text as string | undefined) ?? "").trim();
 
   if (chatId == null || !text) return;
+  console.log("[bridge] message chat=" + chatId + " user=" + userId + " text=" + JSON.stringify(text.slice(0, 80)));
 
   if (ALLOWED.length > 0 && !ALLOWED.includes(userId)) {
     await sendMessage(chatId, "⛔ Accès refusé.");
