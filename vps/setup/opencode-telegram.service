@@ -1,7 +1,6 @@
 [Unit]
 Description=OpenCode Telegram bridge
-After=network.target opencode.service
-Requires=opencode.service
+After=network.target
 
 [Service]
 Type=simple

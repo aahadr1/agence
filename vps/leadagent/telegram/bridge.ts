@@ -1,18 +1,17 @@
 /**
  * Telegram → OpenCode bridge.
  *
- * Long-polls Telegram → envoie le texte au serveur local OpenCode → met à jour
- * un même message Telegram au fil de la réponse (polling des messages OpenCode).
+ * Long-polls Telegram → envoie le texte au serveur local OpenCode → renvoie
+ * uniquement la réponse finale.
  *
  * Run as: `bun run telegram/bridge.ts`
  *
- * Important : pas de parse_mode Telegram sur les réponses du LLM sinon les edits
- * échouent silencieusement (underscores, listes Markdown, etc.) et tu restes
- * bloqué sur « ⏳ ... ».
+ * Important : on ne renvoie jamais les placeholders de statut comme "⏳".
  */
 
 import { createOpencodeClient } from "@opencode-ai/sdk";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { mkdir } from "node:fs/promises";
 
 const TG_TOKEN = required("TELEGRAM_BOT_TOKEN");
 const ALLOWED = (process.env.TELEGRAM_ALLOWED_USER_IDS ?? "")
@@ -22,7 +21,8 @@ const ALLOWED = (process.env.TELEGRAM_ALLOWED_USER_IDS ?? "")
 const OC_URL = process.env.OPENCODE_URL ?? "http://127.0.0.1:4096";
 const OC_USER = process.env.OPENCODE_SERVER_USERNAME ?? "opencode";
 const OC_PASS = process.env.OPENCODE_SERVER_PASSWORD;
-const SESSION_FILE = `${process.cwd()}/data/telegram-sessions.json`;
+const DATA_DIR = `${process.cwd()}/data`;
+const SESSION_FILE = `${DATA_DIR}/telegram-sessions.json`;
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const AGENT_USER_ID = process.env.AGENT_USER_ID;
@@ -68,10 +68,13 @@ async function loadSessions(): Promise<SessionMap> {
   }
 }
 async function saveSessions(m: SessionMap): Promise<void> {
+  await mkdir(DATA_DIR, { recursive: true });
   await Bun.write(SESSION_FILE, JSON.stringify(m, null, 2));
 }
 
 let sessions: SessionMap = {};
+const handledUpdates = new Set<number>();
+const chatQueues = new Map<number, Promise<void>>();
 
 // ─── Telegram (sans Markdown : évite 400Bad Request sur editMessageText) ───
 const TG_API = `https://api.telegram.org/bot${TG_TOKEN}`;
@@ -109,8 +112,20 @@ async function editMessage(chatId: number, messageId: number, text: string): Pro
     console.error("[bridge] editMessage:", r.description);
 }
 
-async function sendChatAction(chatId: number, action = "typing"): Promise<void> {
-  await tg("sendChatAction", { chat_id: chatId, action });
+function assistantTextFromMessage(message: unknown): string {
+  const item = message as { parts?: Array<{ type?: string; text?: string; synthetic?: boolean }> } | undefined;
+  const parts = item?.parts ?? [];
+  let full = "";
+  for (const part of parts) {
+    if (part.type === "text" && typeof part.text === "string" && !part.synthetic) full += part.text;
+  }
+  return full.trim();
+}
+
+function isPlaceholderResponse(text: string): boolean {
+  const normalized = text.trim();
+  if (!normalized) return true;
+  return /^(⏳|⌛|…|\.\.\.|réflexion…?|thinking\.?\.?\.?)$/i.test(normalized);
 }
 
 async function getLatestAssistantText(sessionId: string): Promise<string> {
@@ -122,12 +137,28 @@ async function getLatestAssistantText(sessionId: string): Promise<string> {
     const m = list[i] as { info?: { role?: string }; parts?: Array<{ type?: string; text?: string }> };
     const role = m.info?.role;
     if (role !== "assistant") continue;
-    const parts = m.parts ?? [];
-    let full = "";
-    for (const p of parts)
-      if (p.type === "text" && typeof p.text === "string") full += p.text;
+    const full = assistantTextFromMessage(m);
     if (full.trim()) return full;
   }
+  return "";
+}
+
+async function waitForFinalAssistantText(sessionId: string, initial: string): Promise<string> {
+  if (!isPlaceholderResponse(initial)) return initial;
+
+  const pollMs = 2500;
+  const hardCapMs = 90_000;
+  const started = Date.now();
+  let last = initial;
+
+  while (Date.now() - started < hardCapMs) {
+    await Bun.sleep(pollMs);
+    const next = await getLatestAssistantText(sessionId).catch(() => "");
+    if (!next || next === last) continue;
+    last = next;
+    if (!isPlaceholderResponse(next)) return next;
+  }
+
   return "";
 }
 
@@ -213,56 +244,56 @@ async function handleMessage(msg: Record<string, unknown>): Promise<void> {
     return;
   }
 
-  await sendChatAction(chatId);
   const sessionId = await getSessionId(chatId);
   await syncWebChat(sessionId, text);
 
+  let finalText = "";
   try {
     console.log("[bridge] prompt session=" + sessionId + " len=" + text.length);
-    await client.session.prompt({
+    const reply = await client.session.prompt({
       path: { id: sessionId },
       body: { parts: [{ type: "text", text }] },
     });
+    finalText = assistantTextFromMessage(reply.data);
   } catch (e) {
     console.error("[bridge] prompt error", e);
     await sendMessage(chatId, "Erreur OpenCode : " + (e instanceof Error ? e.message : String(e)));
     return;
   }
 
-  // SSE /event reste ouvert très longtemps → on fait confiance aux messages REST.
-  const POLL_MS = 2800;
-  const HARD_CAP_MS = 10 * 60 * 1000;
-  let lastPrinted = "";
-  let stableSlices = 0;
-  const t0 = Date.now();
-
-  while (Date.now() - t0 < HARD_CAP_MS) {
-    await new Promise((r) => setTimeout(r, POLL_MS));
-    await sendChatAction(chatId).catch(() => {});
-    const body = await getLatestAssistantText(sessionId).catch(() => "");
-
-    if (body !== lastPrinted) {
-      lastPrinted = body;
-      stableSlices = 0;
-      continue;
-    }
-
-    if (lastPrinted.trim().length < 40) continue;
-
-    stableSlices++;
-    // ~22s sans changement = souvent réponse terminée (tools / rag peuvent avoir des pauses)
-    if (stableSlices >= 8) break;
-  }
-
-  if (!lastPrinted.trim()) {
-    await sendMessage(
-      chatId,
-      "Réponse encore vide après l’attente. Vérifie DEEPSEEK_API_KEY puis : journalctl -u opencode -n 80",
-    );
+  finalText = await waitForFinalAssistantText(sessionId, finalText);
+  if (!finalText || isPlaceholderResponse(finalText)) {
+    console.error("[bridge] empty_or_placeholder_response session=" + sessionId);
     return;
   }
 
-  await sendMessage(chatId, lastPrinted.slice(-4000));
+  await sendMessage(chatId, finalText.slice(-4000));
+}
+
+function enqueueMessage(message: Record<string, unknown>, updateId: number | undefined): void {
+  if (updateId !== undefined) {
+    if (handledUpdates.has(updateId)) return;
+    handledUpdates.add(updateId);
+    while (handledUpdates.size > 1000) {
+      const oldest = handledUpdates.values().next().value;
+      if (oldest === undefined) break;
+      handledUpdates.delete(oldest);
+    }
+  }
+
+  const chat = message.chat as { id: number } | undefined;
+  const chatId = chat?.id;
+  if (chatId == null) return;
+
+  const previous = chatQueues.get(chatId) ?? Promise.resolve();
+  const next = previous
+    .catch(() => undefined)
+    .then(() => handleMessage(message))
+    .catch((e) => console.error("[bridge] handle error", e))
+    .finally(() => {
+      if (chatQueues.get(chatId) === next) chatQueues.delete(chatId);
+    });
+  chatQueues.set(chatId, next);
 }
 
 // ─── Long-polling Telegram ───────────────────────────────────────────────────
@@ -283,7 +314,7 @@ async function pollLoop(): Promise<void> {
         const u = upd as Record<string, unknown>;
         offset = Math.max(offset, Number(u.update_id ?? 0) + 1);
         const mess = u.message as Record<string, unknown> | undefined;
-        if (mess?.text) void handleMessage(mess).catch((e) => console.error("[bridge] handle error", e));
+        if (mess?.text) enqueueMessage(mess, Number.isSafeInteger(u.update_id) ? Number(u.update_id) : undefined);
       }
     } catch (e) {
       console.error("[bridge] poll error:", e instanceof Error ? e.message : e);
