@@ -27,8 +27,8 @@ const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const AGENT_USER_ID = process.env.AGENT_USER_ID;
 const SUBMIT_TIMEOUT_MS = 20_000;
-const RESPONSE_TIMEOUT_MS = 10 * 60_000;
-const BRIDGE_VERSION = "telegram-final-only-2026-05-21.5";
+const RESPONSE_TIMEOUT_MS = 6 * 60_000;
+const BRIDGE_VERSION = "telegram-fixed-2026-05-21";
 
 if (ALLOWED.length === 0) {
   console.warn("[bridge] ⚠ TELEGRAM_ALLOWED_USER_IDS vide — TOUT LE MONDE peut parler au bot.");
@@ -153,36 +153,21 @@ async function getLatestAssistantSnapshot(sessionId: string): Promise<AssistantS
   return null;
 }
 
-async function submitPromptAsync(sessionId: string, text: string): Promise<void> {
-  const sessionAPI = client.session as typeof client.session & {
-    promptAsync?: (input: {
-      path: { id: string };
-      body: { parts: Array<{ type: "text"; text: string }> };
-    }) => Promise<unknown>;
-  };
-
-  const body = { parts: [{ type: "text" as const, text }] };
-  if (typeof sessionAPI.promptAsync === "function") {
-    await Promise.race([
-      sessionAPI.promptAsync({ path: { id: sessionId }, body }),
-      timeoutAfter(SUBMIT_TIMEOUT_MS, "OpenCode prompt_async submit timed out after " + SUBMIT_TIMEOUT_MS + "ms"),
-    ]);
-    return;
-  }
-
-  const response = await fetch(`${OC_URL}/session/${encodeURIComponent(sessionId)}/prompt_async`, {
-    method: "POST",
-    headers: { ...headers, "content-type": "application/json" },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(SUBMIT_TIMEOUT_MS),
-  });
-  if (!response.ok) throw new Error("OpenCode prompt_async failed: HTTP " + response.status + " " + (await response.text()));
+async function submitPrompt(sessionId: string, text: string): Promise<void> {
+  await Promise.race([
+    client.session.prompt({
+      path: { id: sessionId },
+      body: { parts: [{ type: "text", text }] },
+    }),
+    timeoutAfter(SUBMIT_TIMEOUT_MS, "OpenCode prompt submit timed out after " + SUBMIT_TIMEOUT_MS + "ms"),
+  ]);
 }
 
 async function waitForNewAssistantText(sessionId: string, previousID?: string): Promise<string> {
   const pollMs = 2500;
   const started = Date.now();
   let lastSeenID = previousID;
+  let lastSeenText = "";
 
   while (Date.now() - started < RESPONSE_TIMEOUT_MS) {
     await Bun.sleep(pollMs);
@@ -191,9 +176,16 @@ async function waitForNewAssistantText(sessionId: string, previousID?: string): 
       return null;
     });
     if (!next) continue;
-    if (next.id === lastSeenID) continue;
+
+    // Skip only if absolutely nothing changed (same id AND same text)
+    if (next.id === lastSeenID && next.text === lastSeenText) continue;
+
+    const textChanged = next.text !== lastSeenText;
     lastSeenID = next.id;
-    if (!isPlaceholderResponse(next.text)) return next.text;
+    lastSeenText = next.text;
+
+    // Return as soon as the content is real (whether it's a new message or an in-place update)
+    if (textChanged && !isPlaceholderResponse(next.text)) return next.text;
   }
 
   return "";
@@ -316,11 +308,11 @@ async function handleMessage(msg: Record<string, unknown>): Promise<void> {
   let finalText = "";
   const previousAssistant = await getLatestAssistantSnapshot(sessionId).catch(() => null);
   try {
-    console.log("[bridge] prompt_async submit session=" + sessionId + " len=" + text.length);
-    await submitPromptAsync(sessionId, text);
-    console.log("[bridge] prompt_async accepted session=" + sessionId);
+    console.log("[bridge] prompt submit session=" + sessionId + " len=" + text.length);
+    await submitPrompt(sessionId, text);
+    console.log("[bridge] prompt accepted session=" + sessionId);
   } catch (e) {
-    console.error("[bridge] prompt_async submit error", e);
+    console.error("[bridge] prompt submit error", e);
     await sendMessage(chatId, "Erreur OpenCode : " + (e instanceof Error ? e.message : String(e)));
     return;
   }
