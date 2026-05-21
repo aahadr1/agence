@@ -18,7 +18,7 @@ export default async function LeadAgentPage() {
     .select("id, opencode_session_id, title, created_at, last_message_at")
     .eq("user_id", user.id)
     .order("last_message_at", { ascending: false })
-    .limit(50);
+    .limit(100);
 
   return (
     <div className="animate-fade-in">

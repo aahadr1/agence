@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { Panel } from "@/components/ui/panel";
-import { Plus, Send, RotateCcw, Loader2 } from "lucide-react";
+import { Loader2, MessageCircle, Pin, Plus, RotateCcw, Send } from "lucide-react";
 
 interface AgentChat {
   id: string;
@@ -19,6 +19,29 @@ interface ChatMessage {
   toolCalls?: Array<{ name: string; status: "running" | "done" | "error" }>;
 }
 
+const TELEGRAM_TITLE_PREFIX = "Telegram:";
+
+function isTelegramChat(chat: AgentChat): boolean {
+  return chat.title?.startsWith(TELEGRAM_TITLE_PREFIX) ?? false;
+}
+
+function chatDisplayTitle(chat: AgentChat): string {
+  if (!isTelegramChat(chat)) return chat.title || "Sans titre";
+  const title = chat.title?.slice(TELEGRAM_TITLE_PREFIX.length).trim();
+  return title || "Conversation Telegram";
+}
+
+function orderChats(chats: AgentChat[]): AgentChat[] {
+  return [...chats].sort((a, b) => {
+    const telegramRank = Number(isTelegramChat(b)) - Number(isTelegramChat(a));
+    if (telegramRank !== 0) return telegramRank;
+    return (
+      new Date(b.last_message_at).getTime() -
+      new Date(a.last_message_at).getTime()
+    );
+  });
+}
+
 export function ChatClient({
   initialChats,
   userEmail,
@@ -26,10 +49,12 @@ export function ChatClient({
   initialChats: AgentChat[];
   userEmail: string;
 }) {
-  const [chats, setChats] = useState<AgentChat[]>(initialChats);
+  const initialOrderedChats = useMemo(() => orderChats(initialChats), [initialChats]);
+  const [chats, setChats] = useState<AgentChat[]>(initialOrderedChats);
   const [activeChatId, setActiveChatId] = useState<string | null>(
-    initialChats[0]?.id ?? null,
+    initialOrderedChats[0]?.id ?? null,
   );
+  const orderedChats = useMemo(() => orderChats(chats), [chats]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
@@ -186,32 +211,46 @@ export function ChatClient({
           Nouvelle session
         </button>
         <div className="space-y-1">
-          {chats.length === 0 ? (
+          {orderedChats.length === 0 ? (
             <p className="px-3 py-4 text-xs text-muted-foreground">
               Aucune session pour l&apos;instant.
             </p>
           ) : (
-            chats.map((c) => (
-              <button
-                key={c.id}
-                onClick={() => setActiveChatId(c.id)}
-                className={`w-full truncate rounded-md px-3 py-2 text-left text-sm transition ${
-                  c.id === activeChatId
-                    ? "bg-accent text-accent-foreground"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                }`}
-              >
-                <div className="truncate">{c.title || "Sans titre"}</div>
-                <div className="truncate text-[11px] opacity-60">
-                  {new Date(c.last_message_at).toLocaleString("fr-FR", {
-                    day: "2-digit",
-                    month: "short",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </div>
-              </button>
-            ))
+            orderedChats.map((c) => {
+              const telegram = isTelegramChat(c);
+              return (
+                <button
+                  key={c.id}
+                  onClick={() => setActiveChatId(c.id)}
+                  className={`w-full rounded-md px-3 py-2 text-left text-sm transition ${
+                    c.id === activeChatId
+                      ? "bg-accent text-accent-foreground"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    {telegram && (
+                      <MessageCircle className="h-3.5 w-3.5 shrink-0 text-sky-600" />
+                    )}
+                    <span className="truncate">{chatDisplayTitle(c)}</span>
+                  </div>
+                  {telegram && (
+                    <div className="mt-1 flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-normal text-sky-700">
+                      <Pin className="h-3 w-3" />
+                      Telegram · épinglé
+                    </div>
+                  )}
+                  <div className="truncate text-[11px] opacity-60">
+                    {new Date(c.last_message_at).toLocaleString("fr-FR", {
+                      day: "2-digit",
+                      month: "short",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </div>
+                </button>
+              );
+            })
           )}
         </div>
       </div>
