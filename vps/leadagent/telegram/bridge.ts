@@ -168,9 +168,6 @@ async function handleMessage(msg: Record<string, unknown>): Promise<void> {
   await sendChatAction(chatId);
   const sessionId = await getSessionId(chatId);
 
-  const placeholderId = await sendMessage(chatId, "Réflexion… (quelques secondes à quelques minutes selon la mission)");
-  if (!placeholderId) return;
-
   try {
     console.log("[bridge] prompt session=" + sessionId + " len=" + text.length);
     await client.session.prompt({
@@ -179,7 +176,7 @@ async function handleMessage(msg: Record<string, unknown>): Promise<void> {
     });
   } catch (e) {
     console.error("[bridge] prompt error", e);
-    await editMessage(chatId, placeholderId, "Erreur OpenCode : " + (e instanceof Error ? e.message : String(e)));
+    await sendMessage(chatId, "Erreur OpenCode : " + (e instanceof Error ? e.message : String(e)));
     return;
   }
 
@@ -197,9 +194,6 @@ async function handleMessage(msg: Record<string, unknown>): Promise<void> {
 
     if (body !== lastPrinted) {
       lastPrinted = body;
-      if (lastPrinted.trim())
-        await editMessage(chatId, placeholderId, lastPrinted.slice(-4000));
-      else await editMessage(chatId, placeholderId, "… en cours …");
       stableSlices = 0;
       continue;
     }
@@ -212,15 +206,14 @@ async function handleMessage(msg: Record<string, unknown>): Promise<void> {
   }
 
   if (!lastPrinted.trim()) {
-    await editMessage(
+    await sendMessage(
       chatId,
-      placeholderId,
       "Réponse encore vide après l’attente. Vérifie DEEPSEEK_API_KEY puis : journalctl -u opencode -n 80",
     );
     return;
   }
 
-  await editMessage(chatId, placeholderId, lastPrinted.slice(-4000));
+  await sendMessage(chatId, lastPrinted.slice(-4000));
 }
 
 // ─── Long-polling Telegram ───────────────────────────────────────────────────
