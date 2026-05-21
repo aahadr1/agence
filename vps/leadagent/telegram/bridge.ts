@@ -26,8 +26,9 @@ const SESSION_FILE = `${DATA_DIR}/telegram-sessions.json`;
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const AGENT_USER_ID = process.env.AGENT_USER_ID;
-const PROMPT_TIMEOUT_MS = 120_000;
-const BRIDGE_VERSION = "telegram-final-only-2026-05-21.4";
+const SUBMIT_TIMEOUT_MS = 20_000;
+const RESPONSE_TIMEOUT_MS = 10 * 60_000;
+const BRIDGE_VERSION = "telegram-final-only-2026-05-21.5";
 
 if (ALLOWED.length === 0) {
   console.warn("[bridge] ⚠ TELEGRAM_ALLOWED_USER_IDS vide — TOUT LE MONDE peut parler au bot.");
@@ -131,35 +132,68 @@ function timeoutAfter(ms: number, message: string): Promise<never> {
   });
 }
 
-async function getLatestAssistantText(sessionId: string): Promise<string> {
+type AssistantSnapshot = {
+  id: string;
+  text: string;
+};
+
+async function getLatestAssistantSnapshot(sessionId: string): Promise<AssistantSnapshot | null> {
   const res = await client.session.messages({ path: { id: sessionId } });
   const list = res.data as Array<Record<string, unknown>> | undefined;
-  if (!Array.isArray(list) || list.length === 0) return "";
+  if (!Array.isArray(list) || list.length === 0) return null;
 
   for (let i = list.length - 1; i >= 0; i--) {
-    const m = list[i] as { info?: { role?: string }; parts?: Array<{ type?: string; text?: string }> };
+    const m = list[i] as { info?: { id?: string; role?: string }; parts?: Array<{ type?: string; text?: string }> };
     const role = m.info?.role;
     if (role !== "assistant") continue;
     const full = assistantTextFromMessage(m);
-    if (full.trim()) return full;
+    const id = m.info?.id;
+    if (id && full.trim()) return { id, text: full };
   }
-  return "";
+  return null;
 }
 
-async function waitForFinalAssistantText(sessionId: string, initial: string, previous: string): Promise<string> {
-  if (!isPlaceholderResponse(initial) && initial !== previous) return initial;
+async function submitPromptAsync(sessionId: string, text: string): Promise<void> {
+  const sessionAPI = client.session as typeof client.session & {
+    promptAsync?: (input: {
+      path: { id: string };
+      body: { parts: Array<{ type: "text"; text: string }> };
+    }) => Promise<unknown>;
+  };
 
+  const body = { parts: [{ type: "text" as const, text }] };
+  if (typeof sessionAPI.promptAsync === "function") {
+    await Promise.race([
+      sessionAPI.promptAsync({ path: { id: sessionId }, body }),
+      timeoutAfter(SUBMIT_TIMEOUT_MS, "OpenCode prompt_async submit timed out after " + SUBMIT_TIMEOUT_MS + "ms"),
+    ]);
+    return;
+  }
+
+  const response = await fetch(`${OC_URL}/session/${encodeURIComponent(sessionId)}/prompt_async`, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(SUBMIT_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error("OpenCode prompt_async failed: HTTP " + response.status + " " + (await response.text()));
+}
+
+async function waitForNewAssistantText(sessionId: string, previousID?: string): Promise<string> {
   const pollMs = 2500;
-  const hardCapMs = 90_000;
   const started = Date.now();
-  let last = initial;
+  let lastSeenID = previousID;
 
-  while (Date.now() - started < hardCapMs) {
+  while (Date.now() - started < RESPONSE_TIMEOUT_MS) {
     await Bun.sleep(pollMs);
-    const next = await getLatestAssistantText(sessionId).catch(() => "");
-    if (!next || next === last) continue;
-    last = next;
-    if (!isPlaceholderResponse(next) && next !== previous) return next;
+    const next = await getLatestAssistantSnapshot(sessionId).catch((e) => {
+      console.error("[bridge] messages poll error", e);
+      return null;
+    });
+    if (!next) continue;
+    if (next.id === lastSeenID) continue;
+    lastSeenID = next.id;
+    if (!isPlaceholderResponse(next.text)) return next.text;
   }
 
   return "";
@@ -280,30 +314,23 @@ async function handleMessage(msg: Record<string, unknown>): Promise<void> {
   await syncWebChat(sessionId, text);
 
   let finalText = "";
-  const previousAssistantText = await getLatestAssistantText(sessionId).catch(() => "");
+  const previousAssistant = await getLatestAssistantSnapshot(sessionId).catch(() => null);
   try {
-    console.log("[bridge] prompt session=" + sessionId + " len=" + text.length);
-    const reply = await Promise.race([
-      client.session.prompt({
-        path: { id: sessionId },
-        body: { parts: [{ type: "text", text }] },
-      }),
-      timeoutAfter(PROMPT_TIMEOUT_MS, "OpenCode prompt timed out after " + PROMPT_TIMEOUT_MS + "ms"),
-    ]);
-    finalText = assistantTextFromMessage(reply.data);
-    console.log("[bridge] prompt returned session=" + sessionId + " textLen=" + finalText.length);
+    console.log("[bridge] prompt_async submit session=" + sessionId + " len=" + text.length);
+    await submitPromptAsync(sessionId, text);
+    console.log("[bridge] prompt_async accepted session=" + sessionId);
   } catch (e) {
-    console.error("[bridge] prompt error", e);
+    console.error("[bridge] prompt_async submit error", e);
     await sendMessage(chatId, "Erreur OpenCode : " + (e instanceof Error ? e.message : String(e)));
     return;
   }
 
-  finalText = await waitForFinalAssistantText(sessionId, finalText, previousAssistantText);
+  finalText = await waitForNewAssistantText(sessionId, previousAssistant?.id);
   if (!finalText || isPlaceholderResponse(finalText)) {
     console.error("[bridge] empty_or_placeholder_response session=" + sessionId);
     await sendMessage(
       chatId,
-      "Je n'ai pas reçu de réponse finale de l'agent. Réessaie ou ouvre la session dans l'interface web.",
+      "Je n'ai pas reçu de réponse finale de l'agent après 10 minutes. La session reste visible dans l'interface web.",
     );
     return;
   }
