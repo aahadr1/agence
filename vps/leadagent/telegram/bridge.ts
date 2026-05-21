@@ -47,10 +47,14 @@ const client = createOpencodeClient({
   fetch: (url, init) => fetch(url as RequestInfo, { ...init, headers: { ...headers, ...(init?.headers as object) } }),
 });
 
-const supabase: SupabaseClient | null =
-  SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
-    ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
-    : null;
+let supabase: SupabaseClient | null = null;
+if (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
+  try {
+    supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+  } catch (e) {
+    console.warn("[bridge] Supabase init skipped:", (e as Error).message);
+  }
+}
 
 // ─── Sessions persistées ─────────────────────────────────────────────────────
 type SessionMap = Record<string, string>;
