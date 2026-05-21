@@ -26,7 +26,7 @@ const SESSION_FILE = `${DATA_DIR}/telegram-sessions.json`;
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const AGENT_USER_ID = process.env.AGENT_USER_ID;
-const BRIDGE_VERSION = "telegram-final-only-2026-05-21";
+const BRIDGE_VERSION = "telegram-final-only-2026-05-21.2";
 
 if (ALLOWED.length === 0) {
   console.warn("[bridge] ⚠ TELEGRAM_ALLOWED_USER_IDS vide — TOUT LE MONDE peut parler au bot.");
@@ -102,17 +102,6 @@ async function sendMessage(chatId: number, text: string): Promise<number | null>
   return (r.result as { message_id: number }).message_id;
 }
 
-async function editMessage(chatId: number, messageId: number, text: string): Promise<void> {
-  const r = await tg("editMessageText", {
-    chat_id: chatId,
-    message_id: messageId,
-    text: text.slice(0, 4096),
-    disable_web_page_preview: true,
-  });
-  if (!r.ok && r.description && !String(r.description).includes("not modified"))
-    console.error("[bridge] editMessage:", r.description);
-}
-
 function assistantTextFromMessage(message: unknown): string {
   const item = message as { parts?: Array<{ type?: string; text?: string; synthetic?: boolean }> } | undefined;
   const parts = item?.parts ?? [];
@@ -126,7 +115,11 @@ function assistantTextFromMessage(message: unknown): string {
 function isPlaceholderResponse(text: string): boolean {
   const normalized = text.trim();
   if (!normalized) return true;
-  return /^(⏳|⌛|…|\.\.\.|réflexion…?|thinking\.?\.?\.?)$/i.test(normalized);
+  return (
+    /^[\s⏳⌛.…]+$/u.test(normalized) ||
+    /^réflexion\s*\.{0,3}$/i.test(normalized) ||
+    /^thinking\s*\.{0,3}$/i.test(normalized)
+  );
 }
 
 async function getLatestAssistantText(sessionId: string): Promise<string> {
@@ -144,8 +137,8 @@ async function getLatestAssistantText(sessionId: string): Promise<string> {
   return "";
 }
 
-async function waitForFinalAssistantText(sessionId: string, initial: string): Promise<string> {
-  if (!isPlaceholderResponse(initial)) return initial;
+async function waitForFinalAssistantText(sessionId: string, initial: string, previous: string): Promise<string> {
+  if (!isPlaceholderResponse(initial) && initial !== previous) return initial;
 
   const pollMs = 2500;
   const hardCapMs = 90_000;
@@ -157,7 +150,7 @@ async function waitForFinalAssistantText(sessionId: string, initial: string): Pr
     const next = await getLatestAssistantText(sessionId).catch(() => "");
     if (!next || next === last) continue;
     last = next;
-    if (!isPlaceholderResponse(next)) return next;
+    if (!isPlaceholderResponse(next) && next !== previous) return next;
   }
 
   return "";
@@ -172,6 +165,16 @@ async function getSessionId(chatId: number): Promise<string> {
   if (!id) throw new Error("session.create failed");
   sessions[key] = id;
   await saveSessions(sessions);
+  return id;
+}
+
+async function resetSession(chatId: number, title = "Nouvelle session"): Promise<string> {
+  const s = await client.session.create({ body: { title: `tg-${chatId}` } });
+  const id = s.data?.id;
+  if (!id) throw new Error("session.create failed");
+  sessions[String(chatId)] = id;
+  await saveSessions(sessions);
+  await syncWebChat(id, title);
   return id;
 }
 
@@ -234,9 +237,13 @@ async function handleMessage(msg: Record<string, unknown>): Promise<void> {
     return;
   }
   if (text === "/reset") {
-    delete sessions[String(chatId)];
-    await saveSessions(sessions);
-    await sendMessage(chatId, "Session réinitialisée (nouvelle à la prochaine question).");
+    try {
+      const sessionId = await resetSession(chatId);
+      await sendMessage(chatId, "Nouvelle session créée.\n" + sessionId);
+    } catch (e) {
+      console.error("[bridge] reset error", e);
+      await sendMessage(chatId, "Erreur pendant la création de la nouvelle session.");
+    }
     return;
   }
   if (text === "/status") {
@@ -249,6 +256,7 @@ async function handleMessage(msg: Record<string, unknown>): Promise<void> {
   await syncWebChat(sessionId, text);
 
   let finalText = "";
+  const previousAssistantText = await getLatestAssistantText(sessionId).catch(() => "");
   try {
     console.log("[bridge] prompt session=" + sessionId + " len=" + text.length);
     const reply = await client.session.prompt({
@@ -262,9 +270,13 @@ async function handleMessage(msg: Record<string, unknown>): Promise<void> {
     return;
   }
 
-  finalText = await waitForFinalAssistantText(sessionId, finalText);
+  finalText = await waitForFinalAssistantText(sessionId, finalText, previousAssistantText);
   if (!finalText || isPlaceholderResponse(finalText)) {
     console.error("[bridge] empty_or_placeholder_response session=" + sessionId);
+    await sendMessage(
+      chatId,
+      "Je n'ai pas reçu de réponse finale de l'agent. Réessaie ou ouvre la session dans l'interface web.",
+    );
     return;
   }
 
@@ -315,7 +327,25 @@ async function pollLoop(): Promise<void> {
         const u = upd as Record<string, unknown>;
         offset = Math.max(offset, Number(u.update_id ?? 0) + 1);
         const mess = u.message as Record<string, unknown> | undefined;
-        if (mess?.text) enqueueMessage(mess, Number.isSafeInteger(u.update_id) ? Number(u.update_id) : undefined);
+        if (mess?.text) {
+          enqueueMessage(mess, Number.isSafeInteger(u.update_id) ? Number(u.update_id) : undefined);
+        } else if (mess?.voice || mess?.audio) {
+          const chatID = (mess.chat as { id?: number } | undefined)?.id;
+          if (chatID != null) {
+            await sendMessage(
+              chatID,
+              "Je ne peux pas encore écouter les vocaux ici. Envoie-moi le texte et je traite la demande.",
+            );
+          }
+        } else if (mess?.document || mess?.photo) {
+          const chatID = (mess.chat as { id?: number } | undefined)?.id;
+          if (chatID != null) {
+            await sendMessage(
+              chatID,
+              "Je ne peux pas encore lire les fichiers/images depuis Telegram. Envoie le contenu en texte ou passe par l'interface web.",
+            );
+          }
+        }
       }
     } catch (e) {
       console.error("[bridge] poll error:", e instanceof Error ? e.message : e);

@@ -63,6 +63,26 @@ export function ChatClient({
   const eventSourceRef = useRef<EventSource | null>(null);
   const loadingHistory = historyLoadId !== null;
 
+  useEffect(() => {
+    let cancelled = false;
+    const refreshChats = async () => {
+      try {
+        const res = await fetch("/api/lead-agent", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as { chats?: AgentChat[] };
+        if (!cancelled && data.chats) setChats(data.chats);
+      } catch {
+        // Keep the local sidebar state if the background refresh fails.
+      }
+    };
+
+    const timer = window.setInterval(refreshChats, 8000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+
   // Auto-scroll on new messages
   useEffect(() => {
     if (scrollRef.current) {
