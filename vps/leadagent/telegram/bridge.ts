@@ -12,6 +12,7 @@
  */
 
 import { createOpencodeClient } from "@opencode-ai/sdk";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 const TG_TOKEN = required("TELEGRAM_BOT_TOKEN");
 const ALLOWED = (process.env.TELEGRAM_ALLOWED_USER_IDS ?? "")
@@ -22,6 +23,9 @@ const OC_URL = process.env.OPENCODE_URL ?? "http://127.0.0.1:4096";
 const OC_USER = process.env.OPENCODE_SERVER_USERNAME ?? "opencode";
 const OC_PASS = process.env.OPENCODE_SERVER_PASSWORD;
 const SESSION_FILE = `${process.cwd()}/data/telegram-sessions.json`;
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const AGENT_USER_ID = process.env.AGENT_USER_ID;
 
 if (ALLOWED.length === 0) {
   console.warn("[bridge] ⚠ TELEGRAM_ALLOWED_USER_IDS vide — TOUT LE MONDE peut parler au bot.");
@@ -42,6 +46,11 @@ const client = createOpencodeClient({
   baseUrl: OC_URL,
   fetch: (url, init) => fetch(url as RequestInfo, { ...init, headers: { ...headers, ...(init?.headers as object) } }),
 });
+
+const supabase: SupabaseClient | null =
+  SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
+    ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+    : null;
 
 // ─── Sessions persistées ─────────────────────────────────────────────────────
 type SessionMap = Record<string, string>;
@@ -130,6 +139,41 @@ async function getSessionId(chatId: number): Promise<string> {
   return id;
 }
 
+async function syncWebChat(sessionId: string, prompt: string): Promise<void> {
+  if (!supabase || !AGENT_USER_ID) return;
+
+  const { data: existing, error: selectError } = await supabase
+    .from("agent_chats")
+    .select("id")
+    .eq("user_id", AGENT_USER_ID)
+    .eq("opencode_session_id", sessionId)
+    .maybeSingle();
+
+  if (selectError) {
+    console.error("[bridge] agent_chats select:", selectError.message);
+    return;
+  }
+
+  const now = new Date().toISOString();
+  if (existing?.id) {
+    const { error } = await supabase
+      .from("agent_chats")
+      .update({ last_message_at: now })
+      .eq("id", existing.id);
+    if (error) console.error("[bridge] agent_chats update:", error.message);
+    return;
+  }
+
+  const title = `Telegram: ${prompt.slice(0, 50).trim() || "Nouvelle session"}`;
+  const { error } = await supabase.from("agent_chats").insert({
+    user_id: AGENT_USER_ID,
+    opencode_session_id: sessionId,
+    title,
+    last_message_at: now,
+  });
+  if (error) console.error("[bridge] agent_chats insert:", error.message);
+}
+
 // ─── Message utilisateur ─────────────────────────────────────────────────────
 async function handleMessage(msg: Record<string, unknown>): Promise<void> {
   const chat = msg.chat as { id: number } | undefined;
@@ -167,6 +211,7 @@ async function handleMessage(msg: Record<string, unknown>): Promise<void> {
 
   await sendChatAction(chatId);
   const sessionId = await getSessionId(chatId);
+  await syncWebChat(sessionId, text);
 
   try {
     console.log("[bridge] prompt session=" + sessionId + " len=" + text.length);
