@@ -26,7 +26,8 @@ const SESSION_FILE = `${DATA_DIR}/telegram-sessions.json`;
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const AGENT_USER_ID = process.env.AGENT_USER_ID;
-const BRIDGE_VERSION = "telegram-final-only-2026-05-21.3";
+const PROMPT_TIMEOUT_MS = 120_000;
+const BRIDGE_VERSION = "telegram-final-only-2026-05-21.4";
 
 if (ALLOWED.length === 0) {
   console.warn("[bridge] ⚠ TELEGRAM_ALLOWED_USER_IDS vide — TOUT LE MONDE peut parler au bot.");
@@ -122,6 +123,12 @@ function isPlaceholderResponse(text: string): boolean {
     /^réflexion\s*\.{0,3}$/i.test(normalized) ||
     /^thinking\s*\.{0,3}$/i.test(normalized)
   );
+}
+
+function timeoutAfter(ms: number, message: string): Promise<never> {
+  return new Promise((_, reject) => {
+    setTimeout(() => reject(new Error(message)), ms);
+  });
 }
 
 async function getLatestAssistantText(sessionId: string): Promise<string> {
@@ -276,11 +283,15 @@ async function handleMessage(msg: Record<string, unknown>): Promise<void> {
   const previousAssistantText = await getLatestAssistantText(sessionId).catch(() => "");
   try {
     console.log("[bridge] prompt session=" + sessionId + " len=" + text.length);
-    const reply = await client.session.prompt({
-      path: { id: sessionId },
-      body: { parts: [{ type: "text", text }] },
-    });
+    const reply = await Promise.race([
+      client.session.prompt({
+        path: { id: sessionId },
+        body: { parts: [{ type: "text", text }] },
+      }),
+      timeoutAfter(PROMPT_TIMEOUT_MS, "OpenCode prompt timed out after " + PROMPT_TIMEOUT_MS + "ms"),
+    ]);
     finalText = assistantTextFromMessage(reply.data);
+    console.log("[bridge] prompt returned session=" + sessionId + " textLen=" + finalText.length);
   } catch (e) {
     console.error("[bridge] prompt error", e);
     await sendMessage(chatId, "Erreur OpenCode : " + (e instanceof Error ? e.message : String(e)));
@@ -298,6 +309,7 @@ async function handleMessage(msg: Record<string, unknown>): Promise<void> {
   }
 
   await sendMessage(chatId, finalText.slice(-4000));
+  console.log("[bridge] final sent session=" + sessionId + " textLen=" + finalText.length);
 }
 
 function enqueueMessage(message: Record<string, unknown>, updateId: number | undefined): void {
