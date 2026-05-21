@@ -23,14 +23,15 @@ const fraunces = Fraunces({
 });
 
 export const metadata: Metadata = {
-  title: "LàHaut Agency",
-  description: "Agence digitale spécialisée en développement web, applications, CRM et génération de leads. Transformez votre présence digitale avec LàHaut Agency.",
-  // Icons: use `app/favicon.ico`, `app/icon.*`, `app/apple-icon.png` (file convention).
-  // Avoid listing missing `/public` paths — crawlers and Safari need real ICO/PNG.
+  title: {
+    default: "LaHaut Agent",
+    template: "%s — LaHaut Agent",
+  },
+  description: "Ton agent IA personnel — recherche, enrichit et qualifie des leads B2B en France. Connecté à OpenCode, accessible via web et Telegram.",
   openGraph: {
-    title: "LàHaut Agency",
-    description: "Agence digitale spécialisée en développement web, applications, CRM et génération de leads.",
-    siteName: "LàHaut Agency",
+    title: "LaHaut Agent",
+    description: "Ton agent IA personnel — recherche, enrichit et qualifie des leads B2B en France.",
+    siteName: "LaHaut Agent",
     locale: "fr_FR",
     type: "website",
   },

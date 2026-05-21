@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { Panel } from "@/components/ui/panel";
-import { Loader2, MessageCircle, Pin, Plus, RotateCcw, Send } from "lucide-react";
+import { Loader2, MessageCircle, Pin, Plus, Send } from "lucide-react";
+import Image from "next/image";
 
 interface AgentChat {
   id: string;
@@ -335,12 +336,18 @@ function EmptyState({ userEmail }: { userEmail: string }) {
     "Rédige un email d'approche pour Boulangerie Dupont à Marseille (pas de site).",
   ];
   return (
-    <div className="mx-auto flex max-w-xl flex-col items-center py-16 text-center">
-      <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-full border border-border">
-        <RotateCcw className="h-5 w-5 text-muted-foreground" strokeWidth={1.25} />
-      </div>
-      <h2 className="font-display text-xl">Salut {userEmail.split("@")[0]} 👋</h2>
-      <p className="mt-2 text-sm text-muted-foreground">
+    <div className="mx-auto flex max-w-xl flex-col items-center py-12 text-center">
+      <Image
+        src="/lahaut-agent-logo.png"
+        alt="LaHaut Agent"
+        width={56}
+        height={56}
+        className="mb-5 h-14 w-14 rounded-lg object-contain"
+      />
+      <h2 className="font-display text-xl font-semibold">
+        Salut {userEmail.split("@")[0]}
+      </h2>
+      <p className="mt-1.5 text-sm text-muted-foreground">
         Donne-moi une mission ou choisis un exemple :
       </p>
       <div className="mt-5 grid w-full grid-cols-1 gap-2">

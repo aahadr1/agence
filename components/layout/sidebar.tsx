@@ -127,7 +127,6 @@ function UserRow({ onSignOut }: { onSignOut: () => void }) {
 }
 
 // ─── logo block (reused) ────────────────────────────────────────────────────
-// Single transparent-bg logo used for both themes.
 function LogoBlock({
   onClick,
   className = "",
@@ -136,15 +135,22 @@ function LogoBlock({
   className?: string;
 }) {
   return (
-    <Link href="/dashboard" onClick={onClick} className={`block ${className}`}>
+    <Link
+      href="/dashboard"
+      onClick={onClick}
+      className={`flex items-center gap-2.5 ${className}`}
+    >
       <Image
-        src="/logo-dark.png"
-        alt="LàHaut Agency"
-        width={400}
-        height={200}
-        className="h-auto w-full object-contain"
+        src="/lahaut-agent-logo.png"
+        alt="LaHaut Agent"
+        width={32}
+        height={32}
+        className="h-8 w-8 shrink-0 rounded-sm object-contain"
         priority
       />
+      <span className="font-display text-[15px] font-semibold tracking-tight text-foreground">
+        LaHaut Agent
+      </span>
     </Link>
   );
 }
@@ -185,7 +191,7 @@ export function Sidebar() {
           <Menu className="h-5 w-5" strokeWidth={1.5} />
         </button>
 
-        <LogoBlock className="absolute left-1/2 w-20 -translate-x-1/2" />
+        <LogoBlock className="absolute left-1/2 -translate-x-1/2" />
 
         <div className="flex items-center gap-1">
           <NotificationBell />
