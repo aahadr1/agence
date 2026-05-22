@@ -43,7 +43,7 @@ jobs:
 
           rsync -avz -e "$RSYNC_SSH" \
             --exclude node_modules --exclude data --exclude config --exclude cache --exclude .env \
-            vps/lahaut-agent/ "${VPS_USER}@${VPS_HOST}:/opt/lahaut-agent/"
+            vps/lahaut-agent/ "${VPS_USER}@${VPS_HOST}:/opt/lahaut-workspace/"
 
           rsync -avz -e "$RSYNC_SSH" \
             vps/setup/ "${VPS_USER}@${VPS_HOST}:/opt/setup/"

@@ -1,36 +1,30 @@
 [Unit]
-Description=LaHaut Agent — OpenCode server (lahautagency.fr)
+Description=LaHaut Agent — OpenCode serve (lahautagent.lahautagency.fr)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=opencode
-Group=opencode
-WorkingDirectory=/opt/lahaut-agent
-Environment=HOME=/opt/lahaut-agent
-EnvironmentFile=-/etc/lahaut-agent.env
+User=root
+Group=root
+WorkingDirectory=/opt/lahaut-workspace
 EnvironmentFile=-/etc/opencode.env
-Environment=XDG_DATA_HOME=/opt/lahaut-agent/data
-Environment=XDG_CONFIG_HOME=/opt/lahaut-agent/config
-Environment=XDG_CACHE_HOME=/opt/lahaut-agent/cache
+EnvironmentFile=-/etc/lahaut-agent.env
+Environment=HOME=/root
+Environment=XDG_DATA_HOME=/opt/lahaut-workspace/data
+Environment=XDG_CONFIG_HOME=/opt/lahaut-workspace/config
+Environment=XDG_CACHE_HOME=/opt/lahaut-workspace/cache
 Environment=OPENCODE_DISABLE_AUTOUPDATE=true
 Environment=OPENCODE_DISABLE_LSP_DOWNLOAD=true
 Environment=OPENCODE_DISABLE_CLAUDE_CODE=true
 Environment=OPENCODE_DISABLE_TERMINAL_TITLE=true
 Environment=OPENCODE_AUTO_SHARE=false
-ExecStart=/usr/local/bin/opencode serve --hostname 127.0.0.1 --port 4096
+ExecStart=/opt/lahaut-agent/packages/opencode/dist/opencode-linux-x64/bin/opencode serve --hostname 127.0.0.1 --port 4096
 Restart=always
 RestartSec=5
 StandardOutput=journal
 StandardError=journal
 LimitNOFILE=65536
-
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=strict
-ProtectHome=no
-ReadWritePaths=/opt/lahaut-agent
 
 [Install]
 WantedBy=multi-user.target

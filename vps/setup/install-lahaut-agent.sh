@@ -1,100 +1,93 @@
 #!/usr/bin/env bash
 #
-# Installation / mise à jour LaHaut Agent sur le VPS Ubuntu.
+# LaHaut Agent — install / update on VPS Hostman (132.243.242.99)
+#
+# Architecture :
+#   /opt/lahaut-agent     → clone OpenCode (binaire, NE PAS écraser)
+#   /opt/lahaut-workspace → workspace agent (AGENTS.md, tools, skills)
+#   /opt/setup            → nginx, UI inject, ce script
 #
 # Usage (root) :
-#   sudo bash /opt/setup/install-lahaut-agent.sh          # install complète
-#   sudo bash /opt/setup/install-lahaut-agent.sh update   # sync deps + restart
+#   sudo bash /opt/setup/install-lahaut-agent.sh
+#   sudo bash /opt/setup/install-lahaut-agent.sh update
 #
 set -euo pipefail
 
-LAHAUT_DIR="/opt/lahaut-agent"
+OPENCODE_ROOT="/opt/lahaut-agent"
+WORKSPACE="/opt/lahaut-workspace"
 SETUP_DIR="/opt/setup"
+OPENCODE_BIN="${OPENCODE_ROOT}/packages/opencode/dist/opencode-linux-x64/bin/opencode"
 MODE="${1:-install}"
 
 log() { echo "▶ $*"; }
 die() { echo "❌ $*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "Lance en root (sudo)."
+[[ -x "$OPENCODE_BIN" ]] || die "OpenCode introuvable : ${OPENCODE_BIN}"
+[[ -d "$WORKSPACE" ]] || die "${WORKSPACE} absent — rsync vps/lahaut-agent d'abord."
 
-# ── Env file ──────────────────────────────────────────────────────────────────
+# ── Env ───────────────────────────────────────────────────────────────────────
 if [[ ! -f /etc/lahaut-agent.env && ! -f /etc/opencode.env ]]; then
-  if [[ -f "${LAHAUT_DIR}/env.example" ]]; then
-    log "Création /etc/lahaut-agent.env depuis env.example — ÉDITE LES CLÉS API."
-    cp "${LAHAUT_DIR}/env.example" /etc/lahaut-agent.env
+  if [[ -f "${WORKSPACE}/env.example" ]]; then
+    log "Création /etc/lahaut-agent.env depuis env.example"
+    cp "${WORKSPACE}/env.example" /etc/lahaut-agent.env
     chmod 600 /etc/lahaut-agent.env
   else
-    die "/etc/lahaut-agent.env manquant. Copie vps/lahaut-agent/env.example puis remplis les clés."
+    die "Aucun fichier env. Crée /etc/opencode.env ou /etc/lahaut-agent.env"
   fi
 fi
 
-# ── User opencode ─────────────────────────────────────────────────────────────
-if ! id -u opencode >/dev/null 2>&1; then
-  log "Création user opencode..."
-  adduser --disabled-password --gecos "" --home /home/opencode opencode
+# Complète lahaut-agent.env depuis opencode.env si besoin
+if [[ -f /etc/opencode.env && -f /etc/lahaut-agent.env ]]; then
+  grep -q DEEPSEEK_API_KEY /etc/lahaut-agent.env 2>/dev/null || \
+    grep DEEPSEEK_API_KEY /etc/opencode.env >> /etc/lahaut-agent.env 2>/dev/null || true
+  grep -q PAPPERS_API_KEY /etc/lahaut-agent.env 2>/dev/null || \
+    grep PAPPERS_API_KEY /etc/opencode.env >> /etc/lahaut-agent.env 2>/dev/null || true
 fi
 
-# ── Paquets système (install only) ────────────────────────────────────────────
+# ── Paquets (install only) ────────────────────────────────────────────────────
 if [[ "$MODE" == "install" ]]; then
   log "Paquets système..."
   apt-get update -qq
-  apt-get install -y -qq \
-    ripgrep git ca-certificates curl unzip nginx \
-    chromium-browser \
-    libnss3 libatk-bridge2.0-0 libxss1 libasound2t64 libgbm1 libxshmfence1 \
-    fonts-liberation \
-    >/dev/null 2>&1 || apt-get install -y -qq ripgrep git curl unzip nginx chromium \
-    libnss3 libgbm1 fonts-liberation >/dev/null 2>&1 || true
+  apt-get install -y -qq ripgrep git curl unzip nginx \
+    chromium-browser libnss3 libgbm1 fonts-liberation \
+    >/dev/null 2>&1 || apt-get install -y -qq ripgrep git curl nginx chromium libgbm1 >/dev/null 2>&1 || true
 fi
 
 # ── Bun ───────────────────────────────────────────────────────────────────────
 if [[ ! -x /usr/local/bin/bun ]]; then
-  if [[ ! -x /home/opencode/.bun/bin/bun ]]; then
-    log "Installation Bun..."
-    sudo -u opencode bash -c 'curl -fsSL https://bun.sh/install | bash'
-  fi
-  ln -sf /home/opencode/.bun/bin/bun /usr/local/bin/bun
+  log "Installation Bun..."
+  curl -fsSL https://bun.sh/install | bash
+  ln -sf /root/.bun/bin/bun /usr/local/bin/bun 2>/dev/null || true
 fi
 
-# ── OpenCode binaire ─────────────────────────────────────────────────────────
-if [[ ! -x /usr/local/bin/opencode ]]; then
-  log "Installation OpenCode..."
-  sudo -u opencode bash -c 'curl -fsSL https://opencode.ai/install | bash'
-  if [[ -x /home/opencode/.opencode/bin/opencode ]]; then
-    ln -sf /home/opencode/.opencode/bin/opencode /usr/local/bin/opencode
-  elif [[ -x /home/opencode/.local/bin/opencode ]]; then
-    ln -sf /home/opencode/.local/bin/opencode /usr/local/bin/opencode
-  fi
-fi
-log "opencode $(opencode --version 2>/dev/null || echo '?')"
+# ── Workspace deps (tools custom) ─────────────────────────────────────────────
+mkdir -p "${WORKSPACE}/data" "${WORKSPACE}/config" "${WORKSPACE}/cache"
 
-# ── Workspace ─────────────────────────────────────────────────────────────────
-[[ -d "$LAHAUT_DIR" ]] || die "${LAHAUT_DIR} absent — rsync vps/lahaut-agent d'abord."
-
-mkdir -p "${LAHAUT_DIR}/data" "${LAHAUT_DIR}/config" "${LAHAUT_DIR}/cache"
-chown -R opencode:opencode "$LAHAUT_DIR"
-
-log "Dépendances Bun..."
-sudo -u opencode -H bash -c "cd '${LAHAUT_DIR}' && /usr/local/bin/bun install"
+log "Dépendances workspace (bun install)..."
+cd "$WORKSPACE"
+/usr/local/bin/bun install
 
 log "Playwright Chromium..."
-sudo -u opencode -H bash -c "cd '${LAHAUT_DIR}' && /usr/local/bin/bun x playwright install chromium" || true
+/usr/local/bin/bun x playwright install chromium || true
 
-# Fallback binaire système si Playwright échoue
-if ! grep -q PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH /etc/lahaut-agent.env 2>/dev/null; then
+# Chromium système en fallback
+ENV_FILE="/etc/lahaut-agent.env"
+[[ -f "$ENV_FILE" ]] || ENV_FILE="/etc/opencode.env"
+if [[ -f "$ENV_FILE" ]] && ! grep -q PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH "$ENV_FILE" 2>/dev/null; then
   for chrome in /usr/bin/chromium-browser /usr/bin/chromium /snap/bin/chromium; do
     if [[ -x "$chrome" ]]; then
-      echo "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=${chrome}" >> /etc/lahaut-agent.env
+      echo "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=${chrome}" >> "$ENV_FILE"
       break
     fi
   done
 fi
 
-# ── nginx (lahautagency.fr) ───────────────────────────────────────────────────
+# ── nginx (lahautagent.lahautagency.fr) ───────────────────────────────────────
 if [[ -f "${SETUP_DIR}/nginx-lahautagent.conf" ]]; then
-  log "nginx lahautagency.fr..."
-  cp "${SETUP_DIR}/nginx-lahautagent.conf" /etc/nginx/sites-available/lahautagency.fr
-  ln -sf /etc/nginx/sites-available/lahautagency.fr /etc/nginx/sites-enabled/lahautagency.fr
+  log "nginx lahautagent.lahautagency.fr..."
+  cp "${SETUP_DIR}/nginx-lahautagent.conf" /etc/nginx/sites-available/lahautagent.lahautagency.fr
+  ln -sf /etc/nginx/sites-available/lahautagent.lahautagency.fr /etc/nginx/sites-enabled/lahautagent.lahautagency.fr
   nginx -t
   systemctl reload nginx || systemctl restart nginx
 fi
@@ -103,21 +96,25 @@ fi
 log "Service systemd lahaut-agent..."
 cp "${SETUP_DIR}/lahaut-agent.service" /etc/systemd/system/lahaut-agent.service
 
-# Désactiver l'ancien service leadagent si présent
-systemctl stop opencode.service opencode-telegram.service 2>/dev/null || true
-systemctl disable opencode.service opencode-telegram.service 2>/dev/null || true
+# Stop manual opencode if running outside systemd
+pkill -f "opencode web --hostname 127.0.0.1 --port 4096" 2>/dev/null || true
+pkill -f "opencode serve --hostname 127.0.0.1 --port 4096" 2>/dev/null || true
+sleep 1
 
 systemctl daemon-reload
 systemctl enable lahaut-agent.service
 systemctl restart lahaut-agent.service
 
-sleep 2
+sleep 3
 if systemctl is-active --quiet lahaut-agent.service; then
-  log "✅ lahaut-agent actif sur :4096"
-  curl -sf http://127.0.0.1:4096/global/health && echo " — health OK" || echo " — health check pending"
+  log "✅ lahaut-agent actif"
+  systemctl status lahaut-agent.service --no-pager -l | head -12
 else
-  journalctl -u lahaut-agent.service -n 30 --no-pager
+  journalctl -u lahaut-agent.service -n 40 --no-pager
   die "Service lahaut-agent n'a pas démarré."
 fi
 
-log "Terminé. UI : https://lahautagency.fr — projet : ${LAHAUT_DIR} — agent : lahaut"
+log "Terminé."
+log "  UI      : https://lahautagent.lahautagency.fr"
+log "  Projet  : ${WORKSPACE}"
+log "  Agent   : lahaut"

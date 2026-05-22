@@ -499,7 +499,7 @@ img[src*="opencode"], img[alt*="opencode" i], img[alt*="open code" i] {
 
   function extractProjects() {
     var text = visibleText();
-    var matches = text.match(/(?:\/var\/www\/agence|\/opt\/lahaut-agent|\/)(?=\s|il y a|$)/g) || [];
+    var matches = text.match(/(?:\/opt\/lahaut-workspace|\/var\/www\/agence|\/opt\/lahaut-agent|\/)(?=\s|il y a|$)/g) || [];
     var seen = {};
     return matches.filter(function (path) {
       if (seen[path]) return false;
@@ -519,7 +519,7 @@ img[src*="opencode"], img[alt*="opencode" i], img[alt*="open code" i] {
         '    <div class="la-hero-mark"><img src="' + LOGO + '" alt="' + BRAND + '"></div>',
         '    <div>',
         '      <h1 class="la-title">LaHaut <em>Agent</em></h1>',
-        '      <div class="la-status">lahautagency.fr</div>',
+        '      <div class="la-status">lahautagent.lahautagency.fr</div>',
         '    </div>',
         '  </div>',
         '  <div class="la-actions">',
@@ -552,7 +552,7 @@ img[src*="opencode"], img[alt*="opencode" i], img[alt*="open code" i] {
       var list = shell.querySelector(".la-recent");
       list.innerHTML = projects.length
         ? projects.map(function (path) {
-            var accent = path === "/opt/lahaut-agent" ? "LaHaut" : path === "/var/www/agence" ? "App" : "Root";
+            var accent = path === "/opt/lahaut-workspace" ? "Agent" : path === "/opt/lahaut-agent" ? "OpenCode" : path === "/var/www/agence" ? "App" : "Root";
             return '<button class="la-project" data-la-action="project" data-path="' + path.replace(/"/g, "&quot;") + '" title="Ouvrir ' + path.replace(/"/g, "&quot;") + '"><code>' + path + '</code><span>' + accent + '</span></button>';
           }).join("")
         : '<button class="la-project" data-la-action="open" title="Choisir un dossier"><code>Choisir un projet</code><span>Ouvrir</span></button>';

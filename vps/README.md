@@ -1,52 +1,29 @@
 # VPS — LaHaut Agent
 
-OpenCode headless sur `/opt/lahaut-agent` (port 4096), exposé via nginx sur [lahautagency.fr](https://lahautagency.fr).
+**IP VPS** : `132.243.242.99` (Hostman)  
+**UI agent** : [https://lahautagent.lahautagency.fr](https://lahautagent.lahautagency.fr)  
+**Site principal** : [https://lahautagency.fr](https://lahautagency.fr) → Next.js `:3000` (pas OpenCode)
 
-## Structure
+## Architecture
 
-```
-vps/lahaut-agent/          # Workspace OpenCode (AGENTS.md, tools, skills, agents)
-vps/setup/                 # nginx, UI inject, systemd, install script
-scripts/deploy-opencode-vps.sh
-.github/workflows/deploy-lahaut-agent.yml
-```
+| Chemin | Rôle |
+| --- | --- |
+| `/opt/lahaut-agent` | Clone OpenCode (binaire) — **ne pas écraser** |
+| `/opt/lahaut-workspace` | Workspace agent (AGENTS.md, tools, skills) |
+| `/opt/setup` | nginx, UI inject, systemd, install script |
+| `/etc/opencode.env` | Secrets (Supabase, Telegram, auth…) |
 
-## Déploiement
-
-**GitHub Actions** (recommandé) — push sur `main` avec changements dans `vps/` :
-
-```bash
-git push origin main
-# ou manuel : gh workflow run deploy-lahaut-agent.yml
-```
-
-**SSH local** :
+## Déployer
 
 ```bash
 ./scripts/deploy-opencode-vps.sh
+# VPS_HOST=132.243.242.99 par défaut
 ```
-
-Le script `vps/setup/install-lahaut-agent.sh` installe Bun, OpenCode, Playwright Chromium, nginx, systemd `lahaut-agent.service`.
-
-## Configuration VPS
-
-Fichier env : `/etc/lahaut-agent.env` (ou legacy `/etc/opencode.env`).
-
-Variables critiques :
-
-| Variable | Usage |
-| --- | --- |
-| `DEEPSEEK_API_KEY` | Modèle principal |
-| `PAPPERS_API_KEY` | Dirigeants / SIREN |
-| `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` + `AGENT_USER_ID` | `save_lead` |
-| `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` | Scraping Maps / PJ |
-
-Template : `vps/lahaut-agent/env.example`
 
 ## Usage UI
 
-1. Ouvrir **https://lahautagency.fr**
-2. Projet : **`/opt/lahaut-agent`**
+1. Ouvrir **https://lahautagent.lahautagency.fr**
+2. Projet : **`/opt/lahaut-workspace`**
 3. Agent : **lahaut** (Tab pour changer)
 
 ## Ops
@@ -54,9 +31,13 @@ Template : `vps/lahaut-agent/env.example`
 ```bash
 sudo systemctl status lahaut-agent
 sudo journalctl -u lahaut-agent -f
-curl -s http://127.0.0.1:4096/global/health
 ```
 
-## Refus de l'agent
+## Clés API manquantes sur le VPS
 
-Le wrap UI ne contrôle pas le LLM. La config `AGENTS.md` + agent `lahaut` + tools (Pappers, Maps, PJ) cadre la prospection B2B. Si refus persistant : vérifier le modèle (DeepSeek) et les clés API dans `/etc/lahaut-agent.env`.
+Vérifier `/etc/opencode.env` — ajouter si absent :
+
+- `DEEPSEEK_API_KEY` — modèle principal
+- `PAPPERS_API_KEY` — dirigeants / SIREN
+
+Puis : `sudo systemctl restart lahaut-agent`
