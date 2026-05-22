@@ -42,3 +42,8 @@ ssh -i "$SSH_KEY" -o ConnectTimeout=20 -o StrictHostKeyChecking=accept-new -o Id
 
 echo ""
 echo "✅ Déployé — https://lahautagent.lahautagency.fr"
+echo ""
+echo "SSH (clé, pas mot de passe) :"
+echo "  ssh -i ~/.ssh/codex_lahaut_vps root@132.243.242.99"
+echo ""
+echo "Dans l'UI : projet /opt/lahaut-workspace — agent lahaut"

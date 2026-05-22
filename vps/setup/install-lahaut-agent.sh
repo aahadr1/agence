@@ -119,13 +119,15 @@ else
   die "PM2 requis — apt install -g pm2 ou npm i -g pm2"
 fi
 
-if curl -sf -o /dev/null http://127.0.0.1:4096/global/health 2>/dev/null; then
+sleep 3
+HTTP_CODE="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4096/ 2>/dev/null || echo 000)"
+if [[ "$HTTP_CODE" == "200" || "$HTTP_CODE" == "302" || "$HTTP_CODE" == "401" ]]; then
+  log "✅ OpenCode répond sur :4096 (HTTP ${HTTP_CODE})"
+elif curl -sf -o /dev/null http://127.0.0.1:4096/global/health 2>/dev/null; then
   log "✅ OpenCode health OK"
-elif curl -sf -o /dev/null -w "%{http_code}" http://127.0.0.1:4096/ 2>/dev/null | grep -qE "401|200|302"; then
-  log "✅ OpenCode répond sur :4096 (auth active)"
 else
   pm2 logs openleads --lines 20 --nostream
-  die "OpenCode ne répond pas sur :4096"
+  die "OpenCode ne répond pas sur :4096 (dernier code: ${HTTP_CODE})"
 fi
 
 log "Terminé."
