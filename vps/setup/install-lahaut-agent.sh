@@ -19,6 +19,30 @@ SETUP_DIR="/opt/setup"
 OPENCODE_BIN="${OPENCODE_ROOT}/packages/opencode/dist/opencode-linux-x64/bin/opencode"
 MODE="${1:-install}"
 
+rebuild_opencode_if_needed() {
+  [[ -d "$OPENCODE_ROOT/.git" ]] || return 0
+  cd "$OPENCODE_ROOT"
+  local head_bin="packages/opencode/dist/opencode-linux-x64/bin/opencode"
+  local need=0
+  if [[ ! -x "$head_bin" ]]; then
+    need=1
+  else
+    local commit_ts bin_ts
+    commit_ts="$(git log -1 --format=%ct HEAD)"
+    bin_ts="$(stat -c %Y "$head_bin" 2>/dev/null || echo 0)"
+    (( commit_ts > bin_ts )) && need=1
+  fi
+  if (( need == 0 )); then
+    log "Binaire OpenCode à jour — skip build"
+    return 0
+  fi
+  log "Build OpenCode depuis source (UI LaHaut native)..."
+  export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=2048}"
+  cd "$OPENCODE_ROOT/packages/opencode"
+  /usr/local/bin/bun run build
+  [[ -x "$OPENCODE_BIN" ]] || die "Build OpenCode échoué"
+}
+
 log() { echo "▶ $*"; }
 die() { echo "❌ $*" >&2; exit 1; }
 
@@ -51,6 +75,9 @@ mkdir -p /root/.config/opencode/agents
 cp -f "${WORKSPACE}/opencode.json" /root/.config/opencode/opencode.json
 cp -f "${WORKSPACE}/.opencode/agents/"*.md /root/.config/opencode/agents/
 cp -f "${WORKSPACE}/AGENTS.md" /root/.config/opencode/AGENTS.md 2>/dev/null || true
+
+# ── Rebuild OpenCode source (home LaHaut native) ─────────────────────────────
+rebuild_opencode_if_needed
 
 # ── Paquets (install only) ────────────────────────────────────────────────────
 if [[ "$MODE" == "install" ]]; then
