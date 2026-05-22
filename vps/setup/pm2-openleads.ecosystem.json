@@ -1,0 +1,19 @@
+{
+  "apps": [
+    {
+      "name": "openleads",
+      "cwd": "/opt/lahaut-agent",
+      "script": "/opt/lahaut-agent/packages/opencode/dist/opencode-linux-x64/bin/opencode",
+      "args": "serve --hostname 127.0.0.1 --port 4096",
+      "interpreter": "none",
+      "autorestart": true,
+      "max_restarts": 20,
+      "env": {
+        "OPENCODE_DISABLE_AUTOUPDATE": "true",
+        "OPENCODE_DISABLE_LSP_DOWNLOAD": "true",
+        "OPENCODE_DISABLE_CLAUDE_CODE": "true",
+        "OPENCODE_AUTO_SHARE": "false"
+      }
+    }
+  ]
+}

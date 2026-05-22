@@ -45,6 +45,13 @@ if [[ -f /etc/opencode.env && -f /etc/lahaut-agent.env ]]; then
     grep PAPPERS_API_KEY /etc/opencode.env >> /etc/lahaut-agent.env 2>/dev/null || true
 fi
 
+# ── Config OpenCode globale (agent lahaut par défaut) ─────────────────────────
+log "Config globale OpenCode..."
+mkdir -p /root/.config/opencode/agents
+cp -f "${WORKSPACE}/opencode.json" /root/.config/opencode/opencode.json
+cp -f "${WORKSPACE}/.opencode/agents/"*.md /root/.config/opencode/agents/
+cp -f "${WORKSPACE}/AGENTS.md" /root/.config/opencode/AGENTS.md 2>/dev/null || true
+
 # ── Paquets (install only) ────────────────────────────────────────────────────
 if [[ "$MODE" == "install" ]]; then
   log "Paquets système..."
@@ -92,26 +99,33 @@ if [[ -f "${SETUP_DIR}/nginx-lahautagent.conf" ]]; then
   systemctl reload nginx || systemctl restart nginx
 fi
 
-# ── systemd ───────────────────────────────────────────────────────────────────
-log "Service systemd lahaut-agent..."
-cp "${SETUP_DIR}/lahaut-agent.service" /etc/systemd/system/lahaut-agent.service
+# ── PM2 openleads (OpenCode — seul gestionnaire de process) ───────────────────
+log "PM2 openleads (OpenCode serve)..."
+systemctl stop lahaut-agent.service 2>/dev/null || true
+systemctl disable lahaut-agent.service 2>/dev/null || true
 
-# Stop manual opencode if running outside systemd
-pkill -f "opencode web --hostname 127.0.0.1 --port 4096" 2>/dev/null || true
-pkill -f "opencode serve --hostname 127.0.0.1 --port 4096" 2>/dev/null || true
-sleep 1
-
-systemctl daemon-reload
-systemctl enable lahaut-agent.service
-systemctl restart lahaut-agent.service
-
-sleep 3
-if systemctl is-active --quiet lahaut-agent.service; then
-  log "✅ lahaut-agent actif"
-  systemctl status lahaut-agent.service --no-pager -l | head -12
+if command -v pm2 >/dev/null; then
+  pm2 delete openleads 2>/dev/null || true
+  sleep 2
+  set -a
+  [[ -f /etc/opencode.env ]] && source /etc/opencode.env
+  [[ -f /etc/lahaut-agent.env ]] && source /etc/lahaut-agent.env
+  set +a
+  pm2 start "${SETUP_DIR}/pm2-openleads.ecosystem.json" --update-env
+  pm2 save
+  sleep 3
+  pm2 list | grep openleads || die "PM2 openleads absent"
 else
-  journalctl -u lahaut-agent.service -n 40 --no-pager
-  die "Service lahaut-agent n'a pas démarré."
+  die "PM2 requis — apt install -g pm2 ou npm i -g pm2"
+fi
+
+if curl -sf -o /dev/null http://127.0.0.1:4096/global/health 2>/dev/null; then
+  log "✅ OpenCode health OK"
+elif curl -sf -o /dev/null -w "%{http_code}" http://127.0.0.1:4096/ 2>/dev/null | grep -qE "401|200|302"; then
+  log "✅ OpenCode répond sur :4096 (auth active)"
+else
+  pm2 logs openleads --lines 20 --nostream
+  die "OpenCode ne répond pas sur :4096"
 fi
 
 log "Terminé."

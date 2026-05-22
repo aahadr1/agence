@@ -1,5 +1,5 @@
 [Unit]
-Description=LaHaut Agent — OpenCode serve (lahautagent.lahautagency.fr)
+Description=LaHaut Agent — OpenCode (lahautagent.lahautagency.fr)
 After=network-online.target
 Wants=network-online.target
 
@@ -7,21 +7,19 @@ Wants=network-online.target
 Type=simple
 User=root
 Group=root
-WorkingDirectory=/opt/lahaut-workspace
+WorkingDirectory=/opt/lahaut-agent
 EnvironmentFile=-/etc/opencode.env
 EnvironmentFile=-/etc/lahaut-agent.env
 Environment=HOME=/root
-Environment=XDG_DATA_HOME=/opt/lahaut-workspace/data
-Environment=XDG_CONFIG_HOME=/opt/lahaut-workspace/config
-Environment=XDG_CACHE_HOME=/opt/lahaut-workspace/cache
 Environment=OPENCODE_DISABLE_AUTOUPDATE=true
 Environment=OPENCODE_DISABLE_LSP_DOWNLOAD=true
 Environment=OPENCODE_DISABLE_CLAUDE_CODE=true
 Environment=OPENCODE_DISABLE_TERMINAL_TITLE=true
 Environment=OPENCODE_AUTO_SHARE=false
+ExecStartPre=/bin/bash -c 'pkill -f "opencode (web|serve) --hostname 127.0.0.1 --port 4096" || true; sleep 1'
 ExecStart=/opt/lahaut-agent/packages/opencode/dist/opencode-linux-x64/bin/opencode serve --hostname 127.0.0.1 --port 4096
-Restart=always
-RestartSec=5
+Restart=on-failure
+RestartSec=8
 StandardOutput=journal
 StandardError=journal
 LimitNOFILE=65536
