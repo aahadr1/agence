@@ -1,12 +1,12 @@
 {
-  "name": "agence-leadagent",
-  "version": "1.0.0",
+  "name": "lahaut-agent",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "OpenCode workspace for Agence's personal lead-gen agent",
+  "description": "OpenCode workspace — LaHaut Agent (prospection B2B + ops Agence)",
   "scripts": {
-    "telegram": "bun run telegram/bridge.ts",
-    "test:health": "curl -s http://127.0.0.1:4096/global/health"
+    "install:browsers": "bun x playwright install chromium",
+    "health": "curl -sf http://127.0.0.1:4096/global/health && echo OK"
   },
   "dependencies": {
     "@opencode-ai/plugin": "latest",

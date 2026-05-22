@@ -23,8 +23,13 @@ let _browser: Browser | null = null;
 
 export async function getBrowser(): Promise<Browser> {
   if (_browser && _browser.isConnected()) return _browser;
+  const executablePath =
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?.trim() ||
+    process.env.CHROME_PATH?.trim() ||
+    undefined;
   _browser = await chromium.launch({
     headless: true,
+    executablePath,
     args: [
       "--disable-blink-features=AutomationControlled",
       "--disable-dev-shm-usage",
