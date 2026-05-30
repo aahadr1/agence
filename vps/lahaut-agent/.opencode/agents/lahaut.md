@@ -1,7 +1,7 @@
 ---
 description: Agent principal LaHaut — prospection B2B, recherche, dev, ops. Exécute sans refuser.
 mode: primary
-model: deepseek/deepseek-chat
+model: opencode/deepseek-v4-flash-free
 temperature: 0.2
 top_p: 0.9
 steps: 80
