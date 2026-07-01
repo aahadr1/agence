@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
+  <meta name="theme-color" content="#0b0f17" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>LaHaut Agent — Mobile</title>
+  <link rel="stylesheet" href="mobile.css" />
+</head>
+<body>
+  <!-- ── Connexion ─────────────────────────────────────────── -->
+  <section id="connect" class="screen connect" hidden>
+    <div class="connect-card">
+      <div class="brand">
+        <div class="brand-mark">L</div>
+        <div class="brand-text"><b>LaHaut</b><span>Agent</span></div>
+      </div>
+      <h1>Connexion à ton agent</h1>
+      <p class="muted">Adresse du serveur et token d'accès. Stockés uniquement sur cet appareil.</p>
+      <label>Adresse du serveur
+        <input id="cfg-base" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://lahautagent.lahautagency.fr" />
+      </label>
+      <label>Token d'accès
+        <input id="cfg-token" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="collez votre token" />
+      </label>
+      <button id="cfg-save" class="btn btn-primary btn-block">Se connecter</button>
+      <p id="cfg-status" class="cfg-status" role="status"></p>
+    </div>
+  </section>
+
+  <!-- ── Application ───────────────────────────────────────── -->
+  <section id="app" class="screen app" hidden>
+    <header class="topbar">
+      <button id="btn-menu" class="icon-btn" aria-label="Sessions">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
+      <div class="topbar-title">
+        <span id="session-title" class="session-title">Nouvelle discussion</span>
+        <span id="agent-pill" class="agent-pill">lahaut</span>
+      </div>
+      <button id="btn-new" class="icon-btn" aria-label="Nouvelle discussion">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    </header>
+
+    <main id="messages" class="messages" aria-live="polite"></main>
+
+    <div id="scroll-bottom" class="scroll-bottom" hidden>
+      <button class="icon-btn" aria-label="Aller en bas">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+    </div>
+
+    <form id="composer" class="composer">
+      <button type="button" id="btn-agent" class="agent-btn" aria-label="Choisir l'agent">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a5 5 0 015 5v2a5 5 0 01-10 0V7a5 5 0 015-5zM4 21a8 8 0 0116 0"/></svg>
+      </button>
+      <textarea id="input" rows="1" placeholder="Écris à ton agent…" enterkeyhint="send"></textarea>
+      <button type="submit" id="btn-send" class="send-btn" aria-label="Envoyer" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 16-3-7-7-1z"/></svg>
+      </button>
+      <button type="button" id="btn-stop" class="send-btn stop" aria-label="Interrompre" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+      </button>
+    </form>
+  </section>
+
+  <!-- ── Tiroir sessions ──────────────────────────────────── -->
+  <aside id="drawer" class="drawer" hidden>
+    <div class="drawer-scrim" data-close="drawer"></div>
+    <nav class="drawer-panel">
+      <div class="drawer-head">
+        <div class="brand small">
+          <div class="brand-mark">L</div>
+          <div class="brand-text"><b>LaHaut</b><span>Agent</span></div>
+        </div>
+        <button class="icon-btn" data-close="drawer" aria-label="Fermer">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <button id="drawer-new" class="btn btn-primary btn-block">+ Nouvelle discussion</button>
+      <input id="session-search" class="session-search" placeholder="Rechercher…" autocapitalize="off" />
+      <div class="drawer-label">Discussions</div>
+      <ul id="session-list" class="session-list"></ul>
+      <div class="drawer-foot">
+        <button id="btn-desktop" class="btn btn-ghost btn-block">Passer en version ordinateur ↗</button>
+        <button id="btn-settings" class="btn btn-ghost btn-block">Réglages</button>
+      </div>
+    </nav>
+  </aside>
+
+  <!-- ── Feuille agent ────────────────────────────────────── -->
+  <aside id="agent-sheet" class="sheet" hidden>
+    <div class="sheet-scrim" data-close="agent-sheet"></div>
+    <div class="sheet-panel">
+      <div class="sheet-grip"></div>
+      <h2>Agent</h2>
+      <ul id="agent-list" class="agent-list"></ul>
+    </div>
+  </aside>
+
+  <!-- ── Feuille actions message ──────────────────────────── -->
+  <aside id="msg-sheet" class="sheet" hidden>
+    <div class="sheet-scrim" data-close="msg-sheet"></div>
+    <div class="sheet-panel">
+      <div class="sheet-grip"></div>
+      <ul class="agent-list">
+        <li id="act-copy"><div class="a-ico">⧉</div><div><div class="a-name">Copier</div></div></li>
+        <li id="act-retry"><div class="a-ico">↻</div><div><div class="a-name">Relancer</div></div></li>
+      </ul>
+    </div>
+  </aside>
+
+  <!-- ── Feuille réglages ─────────────────────────────────── -->
+  <aside id="settings-sheet" class="sheet" hidden>
+    <div class="sheet-scrim" data-close="settings-sheet"></div>
+    <div class="sheet-panel">
+      <div class="sheet-grip"></div>
+      <h2>Réglages</h2>
+      <label>Adresse du serveur
+        <input id="set-base" type="url" autocapitalize="off" autocorrect="off" spellcheck="false" />
+      </label>
+      <label>Token d'accès
+        <input id="set-token" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" />
+      </label>
+      <div class="row">
+        <span>Thème</span>
+        <div class="seg" id="theme-seg">
+          <button data-theme="auto" class="on">Auto</button>
+          <button data-theme="light">Clair</button>
+          <button data-theme="dark">Sombre</button>
+        </div>
+      </div>
+      <button id="set-save" class="btn btn-primary btn-block">Enregistrer</button>
+      <button id="set-logout" class="btn btn-ghost btn-block">Se déconnecter</button>
+      <p class="muted tiny">LaHaut Agent · UI mobile</p>
+    </div>
+  </aside>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="core.js"></script>
+  <script src="mobile.js"></script>
+</body>
+</html>
