@@ -1,0 +1,90 @@
+#!/bin/zsh
+# install-mac.sh — installe le bridge LaHaut sur CE Mac + le LaunchAgent qui le
+# garde en vie et maintient le tunnel reverse vers le VPS.
+#
+#   ./install-mac.sh            # install / réinstall (idempotent)
+#   ./install-mac.sh uninstall  # retire le LaunchAgent
+set -eu
+
+LABEL="com.lahaut.bridge"
+SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
+DEST_DIR="$HOME/lahaut-bridge"
+PLIST="$HOME/Library/LaunchAgents/${LABEL}.plist"
+TOKEN_FILE="$DEST_DIR/token"
+BRIDGE_PORT="${BRIDGE_PORT:-19998}"
+VPS_HOST="${VPS_HOST:-46.225.149.251}"
+VPS_USER="${VPS_USER:-root}"
+VPS_KEY="${VPS_KEY:-$HOME/.ssh/codex_lahaut_vps}"
+
+uninstall() {
+  launchctl unload "$PLIST" 2>/dev/null || true
+  launchctl bootout "gui/$(id -u)/${LABEL}" 2>/dev/null || true
+  rm -f "$PLIST"
+  pkill -f "bridge.mjs" 2>/dev/null || true
+  pkill -f "supervisor.sh" 2>/dev/null || true
+  echo "✅ désinstallé (le token est conservé dans $TOKEN_FILE)"
+  exit 0
+}
+[[ "${1:-}" == "uninstall" ]] && uninstall
+
+NODE_BIN="$(command -v node || true)"
+[[ -z "$NODE_BIN" ]] && { echo "❌ node introuvable dans le PATH"; exit 1; }
+
+echo "→ installation dans $DEST_DIR"
+mkdir -p "$DEST_DIR/logs"
+cp "$SRC_DIR/bridge.mjs" "$DEST_DIR/bridge.mjs"
+cp "$SRC_DIR/supervisor.sh" "$DEST_DIR/supervisor.sh"
+chmod +x "$DEST_DIR/supervisor.sh"
+
+# Token partagé Mac↔VPS
+if [[ ! -s "$TOKEN_FILE" ]]; then
+  (openssl rand -hex 24 2>/dev/null || head -c 24 /dev/urandom | xxd -p | tr -d '\n') > "$TOKEN_FILE"
+  chmod 600 "$TOKEN_FILE"
+  echo "→ token généré"
+fi
+
+# LaunchAgent : lance supervisor.sh via un login shell (PATH complet).
+mkdir -p "$HOME/Library/LaunchAgents"
+cat > "$PLIST" <<PLIST_EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${LABEL}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>-lc</string>
+    <string>exec "$DEST_DIR/supervisor.sh"</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>BRIDGE_DIR</key><string>${DEST_DIR}</string>
+    <key>BRIDGE_PORT</key><string>${BRIDGE_PORT}</string>
+    <key>VPS_HOST</key><string>${VPS_HOST}</string>
+    <key>VPS_USER</key><string>${VPS_USER}</string>
+    <key>VPS_KEY</key><string>${VPS_KEY}</string>
+    <key>NODE_BIN</key><string>${NODE_BIN}</string>
+    <key>PATH</key><string>$(dirname "$NODE_BIN"):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>${DEST_DIR}/logs/launchd.out.log</string>
+  <key>StandardErrorPath</key><string>${DEST_DIR}/logs/launchd.err.log</string>
+</dict>
+</plist>
+PLIST_EOF
+
+# (Re)charge le LaunchAgent
+launchctl unload "$PLIST" 2>/dev/null || true
+launchctl load "$PLIST"
+
+echo
+echo "✅ Bridge installé et lancé."
+echo "   Port local     : 127.0.0.1:${BRIDGE_PORT}"
+echo "   Tunnel         : ${VPS_USER}@${VPS_HOST} (VPS:127.0.0.1:${BRIDGE_PORT} → ce Mac)"
+echo "   Logs           : $DEST_DIR/logs/"
+echo
+echo "   TOKEN (à mettre dans /etc/lahaut-agent.env du VPS, MAC_BRIDGE_TOKEN=) :"
+echo "   $(cat "$TOKEN_FILE")"
