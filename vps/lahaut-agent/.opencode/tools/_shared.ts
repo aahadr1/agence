@@ -21,12 +21,36 @@ export function supabase(): SupabaseClient {
 
 let _browser: Browser | null = null;
 
+/**
+ * Parse SCRAPE_PROXY_URL en objet proxy Playwright.
+ * Accepte : http://host:port, http://user:pass@host:port, socks5://host:port, etc.
+ * Retourne null si la variable est absente → pas de proxy (sortie directe).
+ */
+export function getProxyConfig(): { server: string; username?: string; password?: string } | null {
+  const raw = process.env.SCRAPE_PROXY_URL?.trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    const config: { server: string; username?: string; password?: string } = {
+      // Playwright attend le format "scheme://host:port" (sans les creds)
+      server: `${url.protocol}//${url.hostname}${url.port ? ":" + url.port : ""}`,
+    };
+    if (url.username) config.username = decodeURIComponent(url.username);
+    if (url.password) config.password = decodeURIComponent(url.password);
+    return config;
+  } catch {
+    console.warn(`[proxy] SCRAPE_PROXY_URL invalide ignoré : ${raw}`);
+    return null;
+  }
+}
+
 export async function getBrowser(): Promise<Browser> {
   if (_browser && _browser.isConnected()) return _browser;
   const executablePath =
     process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?.trim() ||
     process.env.CHROME_PATH?.trim() ||
     undefined;
+  const proxy = getProxyConfig();
   _browser = await chromium.launch({
     headless: true,
     executablePath,
@@ -35,7 +59,9 @@ export async function getBrowser(): Promise<Browser> {
       "--disable-dev-shm-usage",
       "--no-sandbox",
     ],
+    ...(proxy ? { proxy } : {}),
   });
+  if (proxy) console.log(`[proxy] scraping via ${proxy.server}`);
   return _browser;
 }
 

@@ -19,12 +19,16 @@
 "use strict";
 
 import http from "node:http";
+import https from "node:https";
 import net from "node:net";
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { readFile, writeFile, mkdir, stat } from "node:fs/promises";
 import { readFileSync, existsSync } from "node:fs";
 import { homedir, hostname, networkInterfaces } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // ─── Config ──────────────────────────────────────────────────────────────────
 const HOST = process.env.BRIDGE_HOST || "127.0.0.1";
@@ -223,6 +227,105 @@ async function handleInfo() {
   };
 }
 
+// ─── /fetch : requête HTTP(S) sortant par l'IP RÉSIDENTIELLE du Mac ───────────
+// Récupère une page/API depuis le wifi du Mac (résidentiel). Sans navigateur,
+// donc rapide et léger — idéal sites/API qui bloquent les IP datacenter.
+function handleFetch(body) {
+  return new Promise((resolve) => {
+    const { url, method = "GET", headers = {}, data, maxBytes = 3_000_000, timeout = 20000, redirects = 5 } = body || {};
+    if (typeof url !== "string" || !/^https?:\/\//i.test(url)) {
+      return resolve({ ok: false, error: "champ 'url' http(s) manquant" });
+    }
+    const doReq = (target, redir) => {
+      let u;
+      try { u = new URL(target); } catch { return resolve({ ok: false, error: "URL invalide" }); }
+      const mod = u.protocol === "https:" ? https : http;
+      const reqHeaders = {
+        "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "accept-language": "fr-FR,fr;q=0.9,en;q=0.8",
+        accept: "text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.9,*/*;q=0.8",
+        ...headers,
+      };
+      const req = mod.request(
+        u,
+        { method, headers: reqHeaders, timeout },
+        (r) => {
+          const status = r.statusCode || 0;
+          const loc = r.headers.location;
+          if (status >= 300 && status < 400 && loc && redir > 0) {
+            r.resume();
+            return doReq(new URL(loc, u).href, redir - 1);
+          }
+          let size = 0;
+          const bufs = [];
+          r.on("data", (c) => {
+            size += c.length;
+            if (size <= maxBytes) bufs.push(c);
+            else { r.destroy(); }
+          });
+          r.on("end", () => resolve({
+            ok: true, status, url: u.href,
+            headers: r.headers,
+            body: Buffer.concat(bufs).toString("utf8"),
+            truncated: size > maxBytes,
+          }));
+        },
+      );
+      req.on("timeout", () => { req.destroy(new Error("timeout")); });
+      req.on("error", (e) => resolve({ ok: false, error: String(e.message || e), url: u.href }));
+      if (data != null) req.write(typeof data === "string" ? data : JSON.stringify(data));
+      req.end();
+    };
+    doReq(url, redirects);
+  });
+}
+
+// ─── /scrape : lance scraper.mjs (Playwright + vrai Chrome) pour un job ────────
+function handleScrape(body) {
+  return new Promise((resolve) => {
+    const scraperPath = join(__dirname, "scraper.mjs");
+    if (!existsSync(scraperPath)) return resolve({ ok: false, error: "scraper.mjs absent" });
+    const child = spawn(process.execPath, [scraperPath], {
+      env: { ...process.env, PATH: LOGIN_PATH },
+      cwd: __dirname,
+    });
+    let stdout = "", stderr = "";
+    const killTimer = setTimeout(() => { try { child.kill("SIGKILL"); } catch {} }, (body?.maxMs || 90000) + 15000);
+    child.stdout.on("data", (c) => (stdout += c));
+    child.stderr.on("data", (c) => (stderr += c));
+    child.on("close", () => {
+      clearTimeout(killTimer);
+      try { resolve(JSON.parse(stdout.trim() || "{}")); }
+      catch { resolve({ ok: false, error: "sortie scraper illisible", stdout: stdout.slice(0, 500), stderr: stderr.slice(-500) }); }
+    });
+    child.on("error", (e) => { clearTimeout(killTimer); resolve({ ok: false, error: String(e.message || e) }); });
+    child.stdin.write(JSON.stringify(body || {}));
+    child.stdin.end();
+  });
+}
+
+// ─── Statut mis en cache (pour le widget UI, rafraîchi périodiquement) ────────
+let STATUS_CACHE = null;
+let STATUS_AT = 0;
+async function getStatus() {
+  const now = Date.now();
+  if (STATUS_CACHE && now - STATUS_AT < 25_000) return STATUS_CACHE;
+  const info = await handleInfo();
+  STATUS_CACHE = {
+    ok: true,
+    online: true,
+    hostname: info.hostname,
+    residential_ip: info.public_ip,
+    wifi: info.wifi_ssid,
+    local_ip: info.local_ip,
+    os: info.os,
+    uptime: info.uptime,
+    at: new Date().toISOString(),
+  };
+  STATUS_AT = now;
+  return STATUS_CACHE;
+}
+
 // ─── Serveur HTTP (API + proxy HTTP simple) ──────────────────────────────────
 const server = http.createServer(async (req, res) => {
   const url = req.url || "/";
@@ -230,6 +333,15 @@ const server = http.createServer(async (req, res) => {
   // Health : pas de token (utilisé par les checks du tunnel).
   if (url === "/health" && req.method === "GET") {
     return sendJson(res, 200, { ok: true, service: "lahaut-bridge", host: hostname() });
+  }
+
+  // Statut GET (widget UI) : token requis via header (injecté par nginx).
+  if ((url === "/status" || url.startsWith("/status?")) && req.method === "GET") {
+    if (req.headers["x-bridge-token"] !== TOKEN) {
+      return sendJson(res, 401, { ok: false, error: "token invalide" });
+    }
+    try { return sendJson(res, 200, await getStatus()); }
+    catch (e) { return sendJson(res, 200, { ok: false, online: false, error: String(e.message || e) }); }
   }
 
   // Proxy HTTP simple (non-CONNECT) : l'agent VPS envoie une URL absolue.
@@ -261,6 +373,8 @@ const server = http.createServer(async (req, res) => {
     else if (url === "/read") result = await handleRead(body);
     else if (url === "/write") result = await handleWrite(body);
     else if (url === "/info") result = await handleInfo(body);
+    else if (url === "/fetch") result = await handleFetch(body);
+    else if (url === "/scrape") result = await handleScrape(body);
     else result = { ok: false, error: `route inconnue: ${url}` };
     return sendJson(res, result.ok ? 200 : 400, result);
   } catch (e) {

@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0a0a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>LaHaut Agent</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230a0a0a'/%3E%3Cpath d='M11 8v13h10' stroke='%23ededed' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="app.css?v=5">
+</head>
+<body>
+<div id="app">
+
+  <!-- ═══ Sidebar ═══ -->
+  <aside id="sidebar">
+    <div class="sb-head">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 32 32" width="22" height="22"><rect width="32" height="32" rx="8" fill="currentColor" opacity=".12"/><path d="M11 8v13h10" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>LaHaut</span>
+      </div>
+      <button id="btn-collapse" class="icon-btn" title="Fermer le panneau (⌘B)" aria-label="Fermer le panneau">
+        <svg viewBox="0 0 16 16" width="15" height="15"><path d="M2.5 3h11M2.5 8h11M2.5 13h11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+
+    <button id="btn-new" class="new-chat">
+      <svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      <span>Nouvelle discussion</span>
+      <kbd>⌘N</kbd>
+    </button>
+
+    <div class="sb-search">
+      <svg viewBox="0 0 16 16" width="13" height="13"><circle cx="7" cy="7" r="4.5" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      <input id="search" type="text" placeholder="Rechercher…" autocomplete="off" spellcheck="false">
+    </div>
+
+    <nav id="session-list" aria-label="Discussions"></nav>
+
+    <div class="sb-foot">
+      <button id="mac-widget" class="mac-widget" title="Statut du Mac (point de sortie résidentiel)">
+        <span id="mac-dot" class="dot"></span>
+        <span id="mac-label">Mac…</span>
+        <span id="mac-ip" class="mac-ip"></span>
+      </button>
+      <div class="foot-row">
+        <span id="conn-dot" class="dot"></span>
+        <span id="conn-label">Connexion…</span>
+        <button id="btn-settings" class="icon-btn" title="Réglages" aria-label="Réglages">
+          <svg viewBox="0 0 16 16" width="15" height="15"><path d="M8 10.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4Z" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M8 1.5v1.6M8 12.9v1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M1.5 8h1.6M12.9 8h1.6M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </div>
+  </aside>
+  <div id="scrim"></div>
+
+  <!-- ═══ Main ═══ -->
+  <main id="main" class="empty">
+    <header id="topbar">
+      <button id="btn-menu" class="icon-btn" title="Ouvrir le panneau (⌘B)" aria-label="Menu">
+        <svg viewBox="0 0 16 16" width="16" height="16"><path d="M2.5 3h11M2.5 8h11M2.5 13h11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      </button>
+      <div id="title-wrap">
+        <span id="session-title" title="Cliquer pour renommer"></span>
+        <span id="busy" class="busy-ind" hidden><span class="spinner"></span><span id="busy-label">En cours…</span></span>
+      </div>
+      <button id="btn-abort" class="ghost-btn danger" hidden>Arrêter</button>
+    </header>
+
+    <div id="empty-state">
+      <svg viewBox="0 0 32 32" width="44" height="44"><rect width="32" height="32" rx="9" fill="currentColor" opacity=".08"/><path d="M11 8v13h10" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <h1>LaHaut Agent</h1>
+      <p>Prospection, missions, fichiers — demandez.</p>
+    </div>
+
+    <div id="thread-wrap">
+      <div id="thread"></div>
+      <div id="anchor"></div>
+    </div>
+
+    <div id="composer-zone">
+      <div id="todos-card" hidden>
+        <button id="todos-toggle">
+          <span class="dot-mini"></span>
+          <span id="todos-label">Tâches</span>
+          <svg class="chev" viewBox="0 0 16 16" width="12" height="12"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <ul id="todos-list" hidden></ul>
+      </div>
+
+      <div id="perm-card" hidden>
+        <div class="perm-head">
+          <span class="dot warn"></span>
+          <strong>Autorisation requise</strong>
+        </div>
+        <div id="perm-body"></div>
+        <div class="perm-actions">
+          <button id="perm-reject" class="ghost-btn danger">Refuser</button>
+          <div class="spacer"></div>
+          <button id="perm-once" class="ghost-btn">Une fois</button>
+          <button id="perm-always" class="solid-btn">Toujours</button>
+        </div>
+      </div>
+
+      <form id="composer">
+        <textarea id="input" rows="1" placeholder="Écrire un message…" autocomplete="off"></textarea>
+        <div class="composer-bar">
+          <div id="agent-pick" class="agent-pick">
+            <button type="button" id="agent-btn">
+              <span class="dot-mini"></span>
+              <span id="agent-name">lahaut</span>
+              <svg class="chev" viewBox="0 0 16 16" width="11" height="11"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div id="agent-menu" hidden></div>
+          </div>
+          <div class="spacer"></div>
+          <button type="submit" id="btn-send" class="send-btn" title="Envoyer (Entrée)" aria-label="Envoyer">
+            <svg viewBox="0 0 16 16" width="15" height="15"><path d="M8 12.5v-9M4.5 7 8 3.5 11.5 7" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button type="button" id="btn-stop" class="send-btn stop" title="Arrêter" aria-label="Arrêter" hidden>
+            <svg viewBox="0 0 16 16" width="13" height="13"><rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor"/></svg>
+          </button>
+        </div>
+      </form>
+      <div id="hint">Entrée pour envoyer · Maj+Entrée pour un saut de ligne</div>
+    </div>
+  </main>
+</div>
+
+<!-- ═══ Réglages ═══ -->
+<div id="settings-overlay" hidden>
+  <div id="settings" role="dialog" aria-label="Réglages">
+    <div class="set-head">
+      <h2>Réglages</h2>
+      <button id="settings-close" class="icon-btn" aria-label="Fermer">
+        <svg viewBox="0 0 16 16" width="15" height="15"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="set-body">
+      <section class="set-sec">
+        <label class="set-label">Modèle</label>
+        <p class="set-hint">Modèle utilisé pour les nouveaux messages.</p>
+        <div id="set-model" class="seg"></div>
+      </section>
+
+      <section class="set-sec">
+        <label class="set-label">Agent par défaut</label>
+        <p class="set-hint">Mode sélectionné à l'ouverture d'une discussion.</p>
+        <div id="set-agent" class="seg"></div>
+      </section>
+
+      <section class="set-sec">
+        <label class="set-label">Thème</label>
+        <div id="set-theme" class="seg">
+          <button data-theme="dark" class="seg-btn">Sombre</button>
+          <button data-theme="light" class="seg-btn">Clair</button>
+          <button data-theme="auto" class="seg-btn">Auto</button>
+        </div>
+      </section>
+
+      <section class="set-sec">
+        <label class="set-label">Envoi</label>
+        <div id="set-enter" class="seg">
+          <button data-enter="send" class="seg-btn">Entrée = envoyer</button>
+          <button data-enter="newline" class="seg-btn">Entrée = saut de ligne</button>
+        </div>
+      </section>
+
+      <section class="set-sec">
+        <label class="set-label">Mac (point de sortie résidentiel)</label>
+        <div id="set-mac" class="mac-card">
+          <div class="mac-card-row"><span class="k">Statut</span><span class="v" id="set-mac-status">…</span></div>
+          <div class="mac-card-row"><span class="k">IP résidentielle</span><span class="v" id="set-mac-ip">—</span></div>
+          <div class="mac-card-row"><span class="k">Réseau</span><span class="v" id="set-mac-wifi">—</span></div>
+          <div class="mac-card-row"><span class="k">OS</span><span class="v" id="set-mac-os">—</span></div>
+          <div class="mac-card-row"><span class="k">Uptime</span><span class="v" id="set-mac-uptime">—</span></div>
+          <button id="set-mac-refresh" class="ghost-btn">Rafraîchir</button>
+        </div>
+      </section>
+
+      <section class="set-sec">
+        <label class="set-label">Raccourcis</label>
+        <div class="kbd-list">
+          <div><kbd>⌘K</kbd> Rechercher</div>
+          <div><kbd>⌘N</kbd> Nouvelle discussion</div>
+          <div><kbd>⌘B</kbd> Panneau latéral</div>
+          <div><kbd>⌘,</kbd> Réglages</div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div id="toast" hidden></div>
+<script src="app.js?v=5"></script>
+</body>
+</html>

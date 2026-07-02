@@ -34,7 +34,17 @@ echo "→ installation dans $DEST_DIR"
 mkdir -p "$DEST_DIR/logs"
 cp "$SRC_DIR/bridge.mjs" "$DEST_DIR/bridge.mjs"
 cp "$SRC_DIR/supervisor.sh" "$DEST_DIR/supervisor.sh"
+[[ -f "$SRC_DIR/scraper.mjs" ]] && cp "$SRC_DIR/scraper.mjs" "$DEST_DIR/scraper.mjs"
 chmod +x "$DEST_DIR/supervisor.sh"
+
+# Moteur de scraping résidentiel : playwright-core (pilote le Google Chrome installé).
+if [[ ! -d "$DEST_DIR/node_modules/playwright-core" ]]; then
+  echo "→ installation de playwright-core (scraper résidentiel)…"
+  ( cd "$DEST_DIR" && npm i playwright-core@1.58.2 --no-audit --no-fund >/dev/null 2>&1 ) \
+    && echo "  ✓ playwright-core installé" \
+    || echo "  ⚠ échec npm i playwright-core (le /scrape ne marchera pas tant que ce n'est pas installé)"
+fi
+[[ -d "/Applications/Google Chrome.app" ]] || echo "  ⚠ Google Chrome non détecté — requis pour /scrape (maps/search résidentiels)"
 
 # Token partagé Mac↔VPS
 if [[ ! -s "$TOKEN_FILE" ]]; then
