@@ -27,6 +27,8 @@ import { readFileSync, existsSync } from "node:fs";
 import { homedir, hostname, networkInterfaces } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
+import { createInterface } from "node:readline";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -280,27 +282,88 @@ function handleFetch(body) {
   });
 }
 
-// ─── /scrape : lance scraper.mjs (Playwright + vrai Chrome) pour un job ────────
+// ─── /scrape : worker Playwright PERSISTANT (un seul Chrome, gardé chaud) ──────
+// Avant : chaque job relançait un process scraper.mjs + un Chrome complet (lent,
+// charge CPU en dents de scie, fenêtres qui apparaissent/disparaissent sans arrêt).
+// Maintenant : un seul worker Node long-lived (SCRAPER_MODE=worker) qui garde UN
+// navigateur ouvert et traite les jobs comme des onglets (contexts). bridge.mjs
+// lui envoie les jobs en JSON ligne-par-ligne sur stdin et lit les réponses
+// (corrélées par id) sur stdout. Le worker se relance tout seul s'il meurt ; le
+// navigateur s'auto-ferme après une longue inactivité (voir SCRAPER_IDLE_MS).
+let scraperWorker = null;
+let scraperBuf = "";
+const scraperPending = new Map(); // id -> { resolve, timer }
+
+function scraperLog(...a) {
+  if (process.env.VERBOSE === "1") console.error(new Date().toISOString(), "[scraper-client]", ...a);
+}
+
+function spawnScraperWorker() {
+  const scraperPath = join(__dirname, "scraper.mjs");
+  if (!existsSync(scraperPath)) return null;
+  const child = spawn(process.execPath, [scraperPath], {
+    env: { ...process.env, PATH: LOGIN_PATH, SCRAPER_MODE: "worker" },
+    cwd: __dirname,
+  });
+  scraperBuf = "";
+  child.stdout.on("data", (chunk) => {
+    scraperBuf += chunk.toString("utf8");
+    let i;
+    while ((i = scraperBuf.indexOf("\n")) >= 0) {
+      const line = scraperBuf.slice(0, i);
+      scraperBuf = scraperBuf.slice(i + 1);
+      if (!line.trim()) continue;
+      let msg;
+      try { msg = JSON.parse(line); } catch { continue; }
+      const pending = scraperPending.get(msg.id);
+      if (pending) {
+        clearTimeout(pending.timer);
+        scraperPending.delete(msg.id);
+        const { id, ...result } = msg;
+        pending.resolve(result);
+      }
+    }
+  });
+  child.stderr.on("data", (c) => { if (process.env.VERBOSE === "1") process.stderr.write(c); });
+  const onDown = (why) => {
+    scraperLog("worker down:", why);
+    if (scraperWorker === child) scraperWorker = null;
+    for (const [id, p] of scraperPending) {
+      clearTimeout(p.timer);
+      p.resolve({ ok: false, error: "worker de scraping redémarré (job perdu), réessayez" });
+    }
+    scraperPending.clear();
+  };
+  child.on("exit", (code) => onDown("exit " + code));
+  child.on("error", (e) => onDown(String(e.message || e)));
+  return child;
+}
+
+function ensureScraperWorker() {
+  if (scraperWorker && scraperWorker.exitCode === null && !scraperWorker.killed) return scraperWorker;
+  scraperWorker = spawnScraperWorker();
+  return scraperWorker;
+}
+
 function handleScrape(body) {
   return new Promise((resolve) => {
-    const scraperPath = join(__dirname, "scraper.mjs");
-    if (!existsSync(scraperPath)) return resolve({ ok: false, error: "scraper.mjs absent" });
-    const child = spawn(process.execPath, [scraperPath], {
-      env: { ...process.env, PATH: LOGIN_PATH },
-      cwd: __dirname,
-    });
-    let stdout = "", stderr = "";
-    const killTimer = setTimeout(() => { try { child.kill("SIGKILL"); } catch {} }, (body?.maxMs || 90000) + 15000);
-    child.stdout.on("data", (c) => (stdout += c));
-    child.stderr.on("data", (c) => (stderr += c));
-    child.on("close", () => {
-      clearTimeout(killTimer);
-      try { resolve(JSON.parse(stdout.trim() || "{}")); }
-      catch { resolve({ ok: false, error: "sortie scraper illisible", stdout: stdout.slice(0, 500), stderr: stderr.slice(-500) }); }
-    });
-    child.on("error", (e) => { clearTimeout(killTimer); resolve({ ok: false, error: String(e.message || e) }); });
-    child.stdin.write(JSON.stringify(body || {}));
-    child.stdin.end();
+    const worker = ensureScraperWorker();
+    if (!worker) return resolve({ ok: false, error: "scraper.mjs absent" });
+    const id = randomUUID();
+    const timer = setTimeout(() => {
+      if (scraperPending.has(id)) {
+        scraperPending.delete(id);
+        resolve({ ok: false, error: "timeout worker de scraping" });
+      }
+    }, (body?.maxMs || 90000) + 15000);
+    scraperPending.set(id, { resolve, timer });
+    try {
+      worker.stdin.write(JSON.stringify({ id, ...(body || {}) }) + "\n");
+    } catch (e) {
+      clearTimeout(timer);
+      scraperPending.delete(id);
+      resolve({ ok: false, error: "écriture worker échouée: " + String(e.message || e) });
+    }
   });
 }
 

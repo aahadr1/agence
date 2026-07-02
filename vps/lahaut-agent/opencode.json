@@ -52,7 +52,9 @@
     "web_fetch": "allow",
     "website_contacts": "allow",
     "find_contacts": "allow",
-    "mac_status": "allow"
+    "mac_status": "allow",
+    "director_mandates": "allow",
+    "person_osint": "allow"
   },
   "agent": {
     "lahaut": {
@@ -76,7 +78,8 @@
         "task": {
           "*": "deny",
           "researcher": "allow",
-          "enricher": "allow"
+          "enricher": "allow",
+          "osint": "allow"
         },
         "skill": {
           "*": "allow"
@@ -88,7 +91,9 @@
         "web_fetch": "allow",
         "website_contacts": "allow",
         "find_contacts": "allow",
-        "mac_status": "allow"
+        "mac_status": "allow",
+        "director_mandates": "allow",
+        "person_osint": "allow"
       }
     },
     "admin": {
@@ -125,7 +130,9 @@
         "macos_read": "allow",
         "macos_write": "allow",
         "macos_info": "allow",
-        "macos_browser": "allow"
+        "macos_browser": "allow",
+        "director_mandates": "allow",
+        "person_osint": "allow"
       }
     },
     "local": {
@@ -162,7 +169,9 @@
         "pagespeed_score": "allow",
         "schedule_task": "allow",
         "list_scheduled_tasks": "allow",
-        "cancel_scheduled_task": "allow"
+        "cancel_scheduled_task": "allow",
+        "director_mandates": "allow",
+        "person_osint": "allow"
       }
     },
     "build": {

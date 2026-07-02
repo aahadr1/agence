@@ -44,7 +44,18 @@ if [[ ! -d "$DEST_DIR/node_modules/playwright-core" ]]; then
     && echo "  ✓ playwright-core installé" \
     || echo "  ⚠ échec npm i playwright-core (le /scrape ne marchera pas tant que ce n'est pas installé)"
 fi
-[[ -d "/Applications/Google Chrome.app" ]] || echo "  ⚠ Google Chrome non détecté — requis pour /scrape (maps/search résidentiels)"
+[[ -d "/Applications/Google Chrome.app" ]] || echo "  ⚠ Google Chrome non détecté — requis en repli si CloakBrowser est absent"
+
+# CloakBrowser : Chromium stealth (patches C++ canvas/WebGL/WebDriver/fingerprint)
+# — passe les tests anti-bot (validé contre bot.sannysoft.com + Instagram réel).
+# Moteur PRIORITAIRE pour les sites à forte protection (réseaux sociaux, Malt,
+# LeBonCoin, Doctolib…) ; le scraper retombe sur le vrai Chrome si absent.
+if [[ ! -d "$DEST_DIR/node_modules/cloakbrowser" ]]; then
+  echo "→ installation de cloakbrowser (Chromium stealth)…"
+  ( cd "$DEST_DIR" && npm i cloakbrowser@latest --no-audit --no-fund >/dev/null 2>&1 ) \
+    && echo "  ✓ cloakbrowser installé (binaire stealth téléchargé au 1er lancement, ~200Mo, cache ~/.cloakbrowser/)" \
+    || echo "  ⚠ échec npm i cloakbrowser (repli automatique sur le vrai Chrome, moins furtif)"
+fi
 
 # Token partagé Mac↔VPS
 if [[ ! -s "$TOKEN_FILE" ]]; then

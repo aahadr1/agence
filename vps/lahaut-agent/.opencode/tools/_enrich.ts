@@ -208,3 +208,155 @@ export function htmlToText(html: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+// ─── Classification des contacts par UTILITÉ (prospection B2B) ───────────────
+// Pour joindre un décideur, un MOBILE (06/07) et un email NOMINATIF valent bien
+// plus qu'un standard fixe ou un contact@ générique. On classe donc tout.
+
+const PHONE_RE = /(?:(?:\+33|0033)\s?[1-9]|0[1-9])(?:[\s.\-]?\d{2}){4}/g;
+
+export function normalizePhoneFR(raw: string): string | null {
+  let p = raw.replace(/[\s.\-()]/g, "").replace(/^0033/, "+33");
+  if (/^0[1-9]/.test(p)) p = "+33" + p.slice(1);
+  if (/^\+33[1-9]\d{8}$/.test(p)) return p;
+  return null;
+}
+export function isMobileFR(normalized: string): boolean {
+  // +33 6 / +33 7 = mobile
+  return /^\+33[67]/.test(normalized);
+}
+export function prettyPhoneFR(normalized: string): string {
+  // +33612345678 → 06 12 34 56 78
+  const nat = "0" + normalized.slice(3);
+  return nat.replace(/(\d{2})(?=\d)/g, "$1 ").trim();
+}
+
+export interface PhoneHit { number: string; display: string; mobile: boolean; }
+
+export function classifyPhones(text: string): { mobiles: PhoneHit[]; landlines: PhoneHit[]; all: PhoneHit[] } {
+  const seen = new Set<string>();
+  const mobiles: PhoneHit[] = [];
+  const landlines: PhoneHit[] = [];
+  for (const m of text.matchAll(PHONE_RE)) {
+    const n = normalizePhoneFR(m[0]);
+    if (!n || seen.has(n)) continue;
+    seen.add(n);
+    const hit: PhoneHit = { number: n, display: prettyPhoneFR(n), mobile: isMobileFR(n) };
+    (hit.mobile ? mobiles : landlines).push(hit);
+  }
+  return { mobiles, landlines, all: [...mobiles, ...landlines] };
+}
+
+const GENERIC_LOCAL =
+  /^(contact|info|infos|hello|bonjour|accueil|secretariat|secretary|commande|commandes|commercial|vente|ventes|sav|support|admin|webmaster|rgpd|dpo|no-?reply|noreply|newsletter|contactez|reservation|reservations|boutique|magasin|direction|compta|comptabilite|facturation|service|serviceclient|pro|contact-)/i;
+const PERSONAL_HOST =
+  /@(gmail|outlook|hotmail|yahoo|free|orange|sfr|laposte|wanadoo|icloud|me\.com|live|msn|gmx|proton(mail)?|bbox|numericable|neuf)\./i;
+
+export interface EmailHit {
+  email: string;
+  personal_host: boolean;   // gmail/outlook… (souvent le perso du dirigeant)
+  nominative: boolean;      // contient une partie du nom
+  generic: boolean;         // contact@, info@…
+  score: number;            // >0 = intéressant pour joindre le décideur
+}
+
+export function classifyEmails(emails: string[], personName?: string | null): EmailHit[] {
+  const toks = (personName || "")
+    .toLowerCase().normalize("NFD").replace(/[^a-z ]/g, "")
+    .split(/\s+/).filter((x) => x.length > 2);
+  const out = emails.map((e) => {
+    const email = e.toLowerCase();
+    const local = email.split("@")[0];
+    const personal_host = PERSONAL_HOST.test(email);
+    const nominative = toks.some((t) => local.includes(t)) ||
+      /^[a-z]+[._-][a-z]+$/.test(local); // prenom.nom
+    const generic = GENERIC_LOCAL.test(local) && !nominative;
+    let score = 0;
+    if (nominative) score += 3;
+    if (personal_host) score += 2;
+    if (generic) score -= 3;
+    return { email, personal_host, nominative, generic, score };
+  });
+  // dédoublonne + trie du plus intéressant au moins
+  const seen = new Set<string>();
+  return out.filter((x) => (seen.has(x.email) ? false : seen.add(x.email)))
+    .sort((a, b) => b.score - a.score);
+}
+
+// Requêtes (dorks) résidentielles pour fouiller le web d'un dirigeant.
+// Ordre = efficacité PROUVÉE empiriquement (batch de test sur 5 niches, IP résidentielle) :
+//   1. malt/leboncoin/doctolib : plateformes où l'indépendant expose lui-même son contact direct.
+//   2. "nom" + gmail/email : remonte des pages perso/annuaires avec mobile ET email ensemble
+//      (bien plus productif que "nom" + 06/07 tout seul).
+//   3. mobile seul, linkedin, presse, réseaux, annuaire : compléments/escalade.
+export function osintDorks(person: string, opts: { company?: string; city?: string; domain?: string } = {}): { intent: string; q: string }[] {
+  const p = `"${person}"`;
+  const co = opts.company ? `"${opts.company}"` : "";
+  const city = opts.city || "";
+  const d: { intent: string; q: string }[] = [
+    { intent: "malt", q: `${p} (malt.fr OR leboncoin OR doctolib OR "site officiel")` },
+    { intent: "email", q: `${p} gmail OR email` },
+    { intent: "email", q: `${p} ${city} email OR mail OR contact @` },
+    { intent: "email_perso", q: `${p} gmail.com OR outlook.fr OR orange.fr` },
+    { intent: "mobile", q: `${p} ${city} 06 OR 07` },
+    { intent: "mobile", q: `${p} ${co} portable OR mobile OR tél` },
+    { intent: "linkedin", q: `site:linkedin.com/in ${person} ${city}` },
+    { intent: "presse", q: `${p} ${co} interview OR portrait OR "gérant" OR "fondateur"` },
+    { intent: "reseaux", q: `${p} ${city} facebook OR instagram` },
+    { intent: "annuaire", q: `${p} ${city} -linkedin` },
+  ];
+  if (opts.domain) d.push({ intent: "email_domaine", q: `${p} @${opts.domain}` });
+  return d;
+}
+
+// ─── Mandats d'une personne (registre officiel) ──────────────────────────────
+// Chaque société où le dirigeant figure = une autre surface de contact potentielle
+// (autre fiche Maps, donc potentiellement un autre mobile/tel affiché).
+export interface Mandate {
+  siren: string;
+  company: string;
+  role: string | null;
+  birth_year: number | null;
+  city: string | null;
+  postal: string | null;
+}
+
+export async function personMandates(
+  nom: string,
+  prenom: string,
+  opts: { birthYear?: number | null; per_page?: number } = {},
+): Promise<{ total: number; birth_years_seen: number[]; mandates: Mandate[] }> {
+  const p = new URLSearchParams({
+    nom_personne: nom,
+    prenoms_personne: prenom,
+    per_page: String(opts.per_page ?? 15),
+    page: "1",
+  });
+  const res = await fetch(`https://recherche-entreprises.api.gouv.fr/search?${p}`, {
+    signal: AbortSignal.timeout(15_000),
+    headers: { "user-agent": "lahaut-agent/1.0" },
+  });
+  if (!res.ok) return { total: 0, birth_years_seen: [], mandates: [] };
+  const d: any = await res.json();
+  const nz = (s: string) => (s || "").toLowerCase().normalize("NFD").replace(/[^a-z]/g, "");
+  const wantNom = nz(nom);
+  const wantPrenom = nz(prenom);
+  const all: (Mandate & { _matched: boolean })[] = (d.results || []).map((r: any) => {
+    const dir = (r.dirigeants || []).find(
+      (x: any) => nz(x.nom || "").includes(wantNom) && nz(x.prenoms || "").includes(wantPrenom),
+    );
+    return {
+      siren: r.siren,
+      company: r.nom_complet || r.nom_raison_sociale,
+      role: dir?.qualite ?? null,
+      birth_year: dir?.annee_de_naissance ?? null,
+      city: r.siege?.libelle_commune ?? null,
+      postal: r.siege?.code_postal ?? null,
+      _matched: !!dir,
+    };
+  });
+  const years = [...new Set(all.map((m) => m.birth_year).filter(Boolean))] as number[];
+  let mandates = all.filter((m) => m._matched);
+  if (opts.birthYear) mandates = mandates.filter((m) => !m.birth_year || m.birth_year === opts.birthYear);
+  return { total: d.total_results ?? 0, birth_years_seen: years, mandates };
+}
