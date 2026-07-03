@@ -54,7 +54,9 @@
     "find_contacts": "allow",
     "mac_status": "allow",
     "director_mandates": "allow",
-    "person_osint": "allow"
+    "person_osint": "allow",
+    "mac_automate": "allow",
+    "current_datetime": "allow"
   },
   "agent": {
     "lahaut": {
@@ -93,7 +95,9 @@
         "find_contacts": "allow",
         "mac_status": "allow",
         "director_mandates": "allow",
-        "person_osint": "allow"
+        "person_osint": "allow",
+        "mac_automate": "allow",
+        "current_datetime": "allow"
       }
     },
     "admin": {
@@ -132,7 +136,9 @@
         "macos_info": "allow",
         "macos_browser": "allow",
         "director_mandates": "allow",
-        "person_osint": "allow"
+        "person_osint": "allow",
+        "mac_automate": "allow",
+        "current_datetime": "allow"
       }
     },
     "local": {
@@ -171,7 +177,9 @@
         "list_scheduled_tasks": "allow",
         "cancel_scheduled_task": "allow",
         "director_mandates": "allow",
-        "person_osint": "allow"
+        "person_osint": "allow",
+        "mac_automate": "allow",
+        "current_datetime": "allow"
       }
     },
     "build": {

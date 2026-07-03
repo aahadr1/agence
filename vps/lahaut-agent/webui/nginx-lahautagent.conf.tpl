@@ -103,6 +103,16 @@ server {
         add_header Cache-Control "no-store" always;
     }
 
+    ## ── tâches planifiées (mode Objectif) — lecture seule ──
+    location = /scheduled-tasks.json {
+        auth_basic "LaHaut Agent";
+        auth_basic_user_file /etc/nginx/.htpasswd-lahaut-ui;
+
+        alias /opt/lahaut-workspace/data/scheduled-tasks.json;
+        default_type application/json;
+        add_header Cache-Control "no-store" always;
+    }
+
     ## ── ancienne UI mobile ──
     location ^~ /m/ {
         return 301 /;

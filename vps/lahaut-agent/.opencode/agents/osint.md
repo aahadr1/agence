@@ -17,6 +17,7 @@ permission:
   web_fetch: allow
   website_contacts: allow
   find_contacts: allow
+  mac_automate: allow
   save_lead: allow
   list_clients: allow
   skill:

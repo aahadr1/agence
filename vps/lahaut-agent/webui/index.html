@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>LaHaut Agent</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230a0a0a'/%3E%3Cpath d='M11 8v13h10' stroke='%23ededed' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="app.css?v=5">
+<link rel="stylesheet" href="app.css?v=8">
 </head>
 <body>
 <div id="app">
@@ -64,6 +64,7 @@
       <div id="title-wrap">
         <span id="session-title" title="Cliquer pour renommer"></span>
         <span id="busy" class="busy-ind" hidden><span class="spinner"></span><span id="busy-label">En cours…</span></span>
+        <span id="goal-badge" class="goal-badge" hidden><span class="dot-mini"></span><span id="goal-badge-label">Objectif · 0</span></span>
       </div>
       <button id="btn-abort" class="ghost-btn danger" hidden>Arrêter</button>
     </header>
@@ -114,6 +115,9 @@
             </button>
             <div id="agent-menu" hidden></div>
           </div>
+          <button type="button" id="goal-toggle" class="goal-toggle" title="Mode Objectif : l'agent continue seul jusqu'à la fin de la tâche, sans s'arrêter à chaque tour">
+            🎯 <span>Objectif</span>
+          </button>
           <div class="spacer"></div>
           <button type="submit" id="btn-send" class="send-btn" title="Envoyer (Entrée)" aria-label="Envoyer">
             <svg viewBox="0 0 16 16" width="15" height="15"><path d="M8 12.5v-9M4.5 7 8 3.5 11.5 7" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -180,6 +184,13 @@
       </section>
 
       <section class="set-sec">
+        <label class="set-label">Mode Objectif — tâches planifiées</label>
+        <p class="set-hint">Missions différées (rappels, vérifications futures) créées via <code>schedule_task</code>. Exécutées automatiquement, résultat notifié par Telegram.</p>
+        <div id="tasks-list" class="tasks-list"></div>
+        <button id="set-tasks-refresh" class="ghost-btn">Rafraîchir</button>
+      </section>
+
+      <section class="set-sec">
         <label class="set-label">Raccourcis</label>
         <div class="kbd-list">
           <div><kbd>⌘K</kbd> Rechercher</div>
@@ -193,6 +204,6 @@
 </div>
 
 <div id="toast" hidden></div>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
