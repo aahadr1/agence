@@ -3,9 +3,8 @@
     {
       "name": "openleads",
       "cwd": "/opt/lahaut-agent",
-      "script": "/opt/lahaut-agent/packages/opencode/dist/opencode-linux-x64/bin/opencode",
-      "args": "serve --hostname 127.0.0.1 --port 4096",
-      "interpreter": "none",
+      "script": "/opt/setup/start-openleads.sh",
+      "interpreter": "bash",
       "autorestart": true,
       "max_restarts": 20,
       "env": {
@@ -13,6 +12,23 @@
         "OPENCODE_DISABLE_LSP_DOWNLOAD": "true",
         "OPENCODE_DISABLE_CLAUDE_CODE": "true",
         "OPENCODE_AUTO_SHARE": "false"
+      }
+    },
+    {
+      "name": "openleads-telegram",
+      "cwd": "/opt/lahaut-workspace",
+      "script": "bun",
+      "args": "run telegram/bridge.ts",
+      "interpreter": "none",
+      "autorestart": true,
+      "max_restarts": 20,
+      "env": {
+        "OPENCODE_URL": "http://127.0.0.1:4098",
+        "OPENCODE_PUBLIC_URL": "https://lahautagent.lahautagency.fr",
+        "OPENCODE_DIRECTORY": "/opt/lahaut-workspace",
+        "OPENCODE_AGENT": "lahaut",
+        "TELEGRAM_BRIDGE_DATA_DIR": "/opt/lahaut-workspace/data",
+        "TELEGRAM_WEBHOOK_PORT": "4097"
       }
     }
   ]
