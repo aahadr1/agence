@@ -64,6 +64,49 @@ if [[ ! -s "$TOKEN_FILE" ]]; then
   echo "→ token généré"
 fi
 
+# Le token du bridge est généré et conservé sur le Mac : c'est donc cette
+# machine qui doit mettre à jour les runtimes agent. Sans cette synchronisation,
+# un token régénéré (ou un nouveau harness) laisse le tunnel bien connecté mais
+# toutes les requêtes rejetées en 401, ce qui ressemble à un "Mac injoignable".
+sync_token_to_vps() {
+  local remote_script
+  remote_script='import sys
+from pathlib import Path
+
+token = sys.stdin.read().strip()
+if not token:
+    raise SystemExit("empty bridge token")
+
+for filename in ("/etc/lahaut-agent.env", "/etc/lahaut-harness.env"):
+    path = Path(filename)
+    if not path.exists():
+        continue
+    lines = path.read_text().splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("MAC_BRIDGE_TOKEN="):
+            lines[i] = "MAC_BRIDGE_TOKEN=" + token
+            break
+    else:
+        lines.append("MAC_BRIDGE_TOKEN=" + token)
+    path.write_text("\n".join(lines) + "\n")
+    path.chmod(0o600)
+'
+
+  if cat "$TOKEN_FILE" | ssh -i "$VPS_KEY" -o BatchMode=yes -o ConnectTimeout=15 \
+      -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" \
+      "python3 -c '$remote_script'"; then
+    echo "→ token bridge synchronisé sur le VPS (${VPS_HOST})"
+    ssh -i "$VPS_KEY" -o BatchMode=yes -o ConnectTimeout=15 \
+      -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" \
+      "systemctl try-restart lahaut-harness.service" \
+      || echo "  ⚠ token synchronisé, mais redémarrage des runtimes à vérifier"
+  else
+    echo "  ⚠ impossible de synchroniser le token sur le VPS ; copie-le manuellement dans MAC_BRIDGE_TOKEN"
+  fi
+}
+
+sync_token_to_vps
+
 # LaunchAgent : lance supervisor.sh via un login shell (PATH complet).
 mkdir -p "$HOME/Library/LaunchAgents"
 cat > "$PLIST" <<PLIST_EOF

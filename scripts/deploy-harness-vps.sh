@@ -45,7 +45,49 @@ echo "→ Install systemd unit..."
 ssh_remote "cp '${REMOTE_DIR}/systemd/lahaut-harness.service' /etc/systemd/system/lahaut-harness.service && systemctl daemon-reload"
 
 if ssh_remote "test -f /etc/lahaut-harness.env"; then
-  echo "→ /etc/lahaut-harness.env déjà présent, non écrasé."
+  echo "→ /etc/lahaut-harness.env déjà présent : import des accès d'infrastructure manquants."
+  # The harness is now the live agent, but the original OpenCode service still
+  # owns the established browser-worker/Mac bridge configuration.  A harness
+  # env file created before that migration can therefore be valid enough to
+  # start while silently losing access to both remote capabilities.  Only fill
+  # blank values: explicit harness configuration remains authoritative.
+  ssh_remote "python3 - <<'PY'
+from pathlib import Path
+
+legacy = Path('/etc/lahaut-agent.env')
+target = Path('/etc/lahaut-harness.env')
+keys = ('BROWSER_WORKER_URL', 'BROWSER_WORKER_TOKEN', 'MAC_BRIDGE_URL', 'MAC_BRIDGE_TOKEN')
+
+def parse(path):
+    values = {}
+    if path.exists():
+        for line in path.read_text().splitlines():
+            if '=' in line and not line.lstrip().startswith('#'):
+                key, value = line.split('=', 1)
+                values[key] = value
+    return values
+
+source = parse(legacy)
+current = parse(target)
+changed = []
+lines = target.read_text().splitlines()
+for key in keys:
+    if current.get(key, '').strip() or not source.get(key, '').strip():
+        continue
+    for index, line in enumerate(lines):
+        if line.startswith(key + '='):
+            lines[index] = key + '=' + source[key]
+            break
+    else:
+        lines.append(key + '=' + source[key])
+    changed.append(key)
+
+if changed:
+    target.write_text('\n'.join(lines) + '\n')
+    print('imported ' + ', '.join(changed))
+else:
+    print('infrastructure configuration already complete')
+PY"
 else
   echo "→ /etc/lahaut-harness.env absent : copie de env.example (à compléter, notamment ANTHROPIC_API_KEY)."
   ssh_remote "cp '${REMOTE_DIR}/env.example' /etc/lahaut-harness.env && chmod 600 /etc/lahaut-harness.env"
