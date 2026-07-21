@@ -8,7 +8,13 @@
  * models that endpoint actually serves, not a reimplementation of
  * OpenCode's provider registry.
  */
-const MODEL_IDS = ["claude-opus-4-8", "claude-sonnet-5", "claude-haiku-4-5"] as const;
+/** The sole two models approved for the LaHaut UI and runtime. */
+export const MODEL_IDS = ["claude-opus-4-8", "claude-sonnet-5"] as const;
+export type AllowedModelID = (typeof MODEL_IDS)[number];
+
+export function isAllowedModelID(value: string | undefined): value is AllowedModelID {
+  return Boolean(value && (MODEL_IDS as readonly string[]).includes(value));
+}
 
 function model(id: string, name: string) {
   return {
@@ -44,7 +50,6 @@ export function getProviders() {
         models: {
           "claude-opus-4-8": model("claude-opus-4-8", "Claude Opus 4.8"),
           "claude-sonnet-5": model("claude-sonnet-5", "Claude Sonnet 5"),
-          "claude-haiku-4-5": model("claude-haiku-4-5", "Claude Haiku 4.5"),
         },
       },
     ],
