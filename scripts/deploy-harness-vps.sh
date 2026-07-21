@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Déploie lahaut-harness sur le VPS Hetzner, en PARALLÈLE de lahaut-agent
+# (OpenCode) — nouveau port 4098, service systemd séparé, AUCUNE modification
+# de nginx ni du service lahaut-agent existant (127.0.0.1:4096) ici. La
+# bascule nginx est un script séparé volontairement manuel
+# (switch-nginx-to-harness.sh), à ne lancer qu'après acceptation en shadow.
+#
+# Usage:
+#   ./scripts/deploy-harness-vps.sh
+
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+HOST="${VPS_HOST:-46.225.149.251}"
+SSH_USER="${VPS_USER:-root}"
+SSH_TARGET="${SSH_USER}@${HOST}"
+REMOTE_DIR="/opt/lahaut-harness"
+SSH_KEY="${VPS_SSH_KEY:-$HOME/.ssh/codex_lahaut_vps}"
+
+RSYNC_SSH="ssh -o ConnectTimeout=20 -o StrictHostKeyChecking=accept-new"
+if [[ -f "$SSH_KEY" ]]; then
+  RSYNC_SSH="ssh -i ${SSH_KEY} -o ConnectTimeout=20 -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes"
+fi
+
+ssh_remote() {
+  if [[ -f "$SSH_KEY" ]]; then
+    ssh -i "$SSH_KEY" -o ConnectTimeout=20 -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes "$SSH_TARGET" "$@"
+    return
+  fi
+  ssh -o ConnectTimeout=20 -o StrictHostKeyChecking=accept-new "$SSH_TARGET" "$@"
+}
+
+echo "→ VPS ${SSH_TARGET} (${REMOTE_DIR}, port 4098 — lahaut-agent/4096 non touché)"
+
+ssh_remote "mkdir -p '${REMOTE_DIR}'"
+
+echo "→ Sync harness source..."
+rsync -avz -e "$RSYNC_SSH" \
+  --exclude node_modules --exclude .env \
+  "${ROOT}/vps/lahaut-harness/" "${SSH_TARGET}:${REMOTE_DIR}/"
+
+echo "→ Install deps (bun) sur le VPS..."
+ssh_remote "cd '${REMOTE_DIR}' && bun install --production"
+
+echo "→ Install systemd unit..."
+ssh_remote "cp '${REMOTE_DIR}/systemd/lahaut-harness.service' /etc/systemd/system/lahaut-harness.service && systemctl daemon-reload"
+
+if ssh_remote "test -f /etc/lahaut-harness.env"; then
+  echo "→ /etc/lahaut-harness.env déjà présent, non écrasé."
+else
+  echo "→ /etc/lahaut-harness.env absent : copie de env.example (à compléter, notamment ANTHROPIC_API_KEY)."
+  ssh_remote "cp '${REMOTE_DIR}/env.example' /etc/lahaut-harness.env && chmod 600 /etc/lahaut-harness.env"
+fi
+
+echo "→ (Re)start lahaut-harness (127.0.0.1:4098 uniquement, pas exposé publiquement)..."
+ssh_remote "systemctl enable lahaut-harness >/dev/null 2>&1 || true; systemctl restart lahaut-harness"
+
+sleep 2
+echo "→ Health check..."
+ssh_remote "curl -sf http://127.0.0.1:4098/global/health && echo" || echo "⚠️  health check a échoué — voir: journalctl -u lahaut-harness -n 100 --no-pager"
+
+echo ""
+echo "✅ lahaut-harness déployé sur ${HOST}:4098 (interne, lahaut-agent/4096 inchangé)"
+echo ""
+echo "Prochaines étapes :"
+echo "  1. Compléter /etc/lahaut-harness.env sur le VPS (ANTHROPIC_API_KEY réel — pas le proxy DEEPKEY)."
+echo "  2. Tester en direct : curl -u lahaut:<pass> http://127.0.0.1:4098/session -X POST -d '{\"agent\":\"lahaut\"}'"
+echo "  3. Une fois satisfait : ./scripts/switch-nginx-to-harness.sh (réversible, garde lahaut-agent en secours)"

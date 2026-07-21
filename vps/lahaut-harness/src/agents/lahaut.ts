@@ -1,0 +1,71 @@
+/**
+ * LaHaut business/ops agent — custom system prompt (NOT the claude_code
+ * preset). This agent has a different identity, UI, permission model and
+ * job from a coding CLI, so it gets its own concise prompt built from the
+ * existing workspace docs (AGENTS.md + this agent's own frontmatter'd
+ * lahaut.md) rather than a scraped/merged Claude Code prompt. Those files
+ * stay the durable source of truth — this module just loads and wires them.
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Options } from "@anthropic-ai/claude-agent-sdk";
+import { loadOpencodeTools, buildLahautMcpServer, type LoadedTool } from "../tools/mcp-adapter";
+import { makeCanUseTool } from "../policy";
+import type { SessionRuntime } from "../runtime";
+
+const WORKSPACE_DIR = process.env.LAHAUT_WORKSPACE_DIR ?? "/opt/lahaut-workspace";
+
+function stripFrontmatter(md: string): string {
+  return md.replace(/^---\n[\s\S]*?\n---\n/, "").trim();
+}
+
+function readSafe(path: string): string {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return "";
+  }
+}
+
+let _cachedTools: LoadedTool[] | null = null;
+async function tools(): Promise<LoadedTool[]> {
+  if (!_cachedTools) _cachedTools = await loadOpencodeTools();
+  return _cachedTools;
+}
+
+export function buildLahautSystemPrompt(): string {
+  const agentsMd = readSafe(join(WORKSPACE_DIR, "AGENTS.md"));
+  const lahautMd = stripFrontmatter(readSafe(join(WORKSPACE_DIR, ".opencode/agents/lahaut.md")));
+  const parts = [
+    "Tu es l'agent LaHaut — prospection B2B et opérations pour l'agence LaHaut. " +
+      "Tu n'es pas un CLI de code : tu n'as accès à aucun outil shell/fichier système. " +
+      "Ton seul accès au monde passe par les outils métier listés ci-dessous (Supabase, CRM, recherche, bridge Mac/mobile).",
+    agentsMd,
+    lahautMd,
+  ].filter(Boolean);
+  return parts.join("\n\n---\n\n");
+}
+
+export async function buildLahautOptions(runtime: SessionRuntime, resume?: string): Promise<Options> {
+  const loadedTools = await tools();
+  const mcpServer = buildLahautMcpServer(runtime, loadedTools);
+
+  return {
+    cwd: WORKSPACE_DIR,
+    systemPrompt: buildLahautSystemPrompt(),
+    tools: [], // no built-in Claude Code tools (Bash/Read/Edit/Grep/...) for the business agent
+    mcpServers: { lahaut: mcpServer },
+    // Deliberately NOT setting allowedTools here: the SDK auto-approves any
+    // bare-listed tool name before canUseTool is ever consulted (confirmed
+    // locally — it logs CLAUDE_SDK_CAN_USE_TOOL_SHADOWED and silently skips
+    // the callback), which would make the mac_automate ask-gate in
+    // policy.ts a no-op. Leaving allowedTools unset means every MCP tool
+    // call falls through to canUseTool, which is where deny/ask/allow is
+    // actually decided.
+    canUseTool: makeCanUseTool(runtime),
+    permissionMode: "default",
+    resume,
+    model: process.env.LAHAUT_MODEL || undefined,
+    fallbackModel: process.env.LAHAUT_FALLBACK_MODEL || undefined,
+  };
+}
