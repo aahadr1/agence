@@ -28,7 +28,9 @@
         "OPENCODE_DIRECTORY": "/opt/lahaut-workspace",
         "OPENCODE_AGENT": "lahaut",
         "TELEGRAM_BRIDGE_DATA_DIR": "/opt/lahaut-workspace/data",
-        "TELEGRAM_WEBHOOK_PORT": "4097"
+        "TELEGRAM_WEBHOOK_PORT": "4097",
+        "TELEGRAM_BOT_TOKEN": "",
+        "TELEGRAM_ALLOWED_USER_IDS": ""
       }
     }
   ]
