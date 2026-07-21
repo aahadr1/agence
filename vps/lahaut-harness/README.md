@@ -50,16 +50,21 @@ lahaut-ui / Telegram bridge ──unchanged──► lahaut-harness (this)
   neither needed an extra gate here. Verified by reading both tools, not
   assumed.
 
-## Compliance: Anthropic API key
+## Model auth
 
-The Agent SDK **must** authenticate with a genuine Anthropic API key
-(`ANTHROPIC_API_KEY`, or a supported Bedrock/Vertex config) — not a user's
-Claude.ai login, and not a third-party reseller proxy. The VPS's existing
-`/etc/opencode.env` only has `DEEPKEY_CLAUDE_API_KEY`, a key for
-`deepkey.top`, an unofficial OpenAI-compatible reseller of Claude models —
-**do not** point this harness at it. Get a real key at
-<https://console.anthropic.com/settings/keys> and set it in
-`/etc/lahaut-harness.env`.
+The Agent SDK needs a genuine Anthropic-format endpoint — either
+`ANTHROPIC_API_KEY` alone (talks directly to `api.anthropic.com`), or
+`ANTHROPIC_BASE_URL` + `ANTHROPIC_API_KEY` together to point at a gateway
+that speaks the same wire protocol.
+
+This deployment uses the latter: `ANTHROPIC_BASE_URL=https://deepkey.top`
+with `DEEPKEY_CLAUDE_API_KEY` (a vendor Aaron has a direct, vetted
+relationship with — his call, not a default recommendation). Confirmed
+working 2026-07-21: a real prompt round-tripped through the full stack and
+came back with a genuine Anthropic-format error (`403 token quota is not
+enough`) — i.e. the wiring is correct, the account just needs credits
+topped up at deepkey.top. `env.example` documents both paths; don't assume
+either is configured without checking `/etc/lahaut-harness.env` on the VPS.
 
 ## Layout
 

@@ -128,7 +128,10 @@ console.log(`lahaut-harness listening on http://${HOSTNAME}:${PORT}`);
 if (!process.env.ANTHROPIC_API_KEY) {
   console.warn(
     "[lahaut-harness] ANTHROPIC_API_KEY is not set — the harness will start (REST/SSE/session endpoints all work) " +
-      "but query() calls will fail until a genuine Anthropic API key is configured. Do not substitute a third-party " +
-      "reseller proxy key here (see README.md).",
+      "but query() calls will fail until a model credential is configured (ANTHROPIC_API_KEY, optionally with " +
+      "ANTHROPIC_BASE_URL for a gateway — see README.md 'Model auth').",
   );
+}
+if (process.env.ANTHROPIC_BASE_URL) {
+  console.log(`[lahaut-harness] Using ANTHROPIC_BASE_URL=${process.env.ANTHROPIC_BASE_URL} instead of the default Anthropic API endpoint.`);
 }
