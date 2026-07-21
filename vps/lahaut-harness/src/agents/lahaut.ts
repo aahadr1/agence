@@ -83,7 +83,17 @@ export async function buildLahautOptions(runtime: SessionRuntime, resume?: strin
     canUseTool: makeCanUseTool(runtime),
     permissionMode: "default",
     resume,
-    model: process.env.LAHAUT_MODEL || undefined,
+    // NEVER leave this undefined: with ANTHROPIC_BASE_URL=deepkey.top, the
+    // SDK's built-in "default" model id is not one deepkey maps for our key,
+    // and it silently mis-routes to a Chinese fallback model that returns
+    // garbage ("执行工具任务"). Always send an explicit, deepkey-recognized
+    // Claude id. Per-turn UI/Telegram model selection still overrides this
+    // in run-query.ts.
+    model: process.env.LAHAUT_MODEL || "claude-sonnet-5",
     fallbackModel: process.env.LAHAUT_FALLBACK_MODEL || undefined,
   };
 }
+
+/** The model actually used when no per-turn override is supplied. Kept in one
+ *  place so run-query's transcript records match what the SDK is sent. */
+export const DEFAULT_LAHAUT_MODEL = process.env.LAHAUT_MODEL || "claude-sonnet-5";

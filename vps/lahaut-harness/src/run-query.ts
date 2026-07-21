@@ -30,7 +30,7 @@ export function abortSession(sessionID: string): boolean {
 
 export async function runPrompt(sessionID: string, agent: string, text: string, modelID?: string): Promise<{ info: Message; parts: Part[] }> {
   const now = Date.now();
-  const effectiveModel = modelID || process.env.LAHAUT_MODEL || "default";
+  const effectiveModel = modelID || process.env.LAHAUT_MODEL || "claude-sonnet-5";
   const userMessage: UserMessage = {
     id: newId("msg"),
     sessionID,
