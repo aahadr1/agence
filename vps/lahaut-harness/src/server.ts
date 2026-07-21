@@ -13,6 +13,7 @@ import { sseStream } from "./events";
 import { runPrompt, abortSession } from "./run-query";
 import { respondPermission, type PermissionResponse } from "./permissions";
 import { newId } from "./store";
+import { getProviders } from "./config";
 
 const PORT = Number(process.env.PORT ?? 4098);
 const HOSTNAME = process.env.HOSTNAME ?? "127.0.0.1";
@@ -54,6 +55,14 @@ Bun.serve({
         return sseStream();
       }
 
+      if (method === "GET" && pathname === "/config/providers") {
+        return json(getProviders());
+      }
+
+      if (method === "GET" && pathname === "/command") {
+        return json([]); // no custom slash commands defined for this harness yet
+      }
+
       // ── sessions ─────────────────────────────────────────────────────────
       if (method === "GET" && pathname === "/session") {
         return json(await store.listSessions());
@@ -85,7 +94,7 @@ Bun.serve({
           return json(await store.listMessages(sessionID));
         }
 
-        if (method === "POST" && rest === "/message") {
+        if (method === "POST" && (rest === "/message" || rest === "/prompt_async")) {
           const body = await req.json().catch(() => ({}));
           const session = await store.getSession(sessionID);
           if (!session) return notFound("session not found");
@@ -96,7 +105,22 @@ Bun.serve({
             .map((p: any) => p.text)
             .join("\n\n");
           if (!text.trim()) return json({ message: "empty prompt (only text parts are supported by this harness)" }, { status: 400 });
-          const result = await runPrompt(sessionID, agent, text);
+          const modelID = typeof body?.model?.modelID === "string" ? body.model.modelID : undefined;
+
+          if (rest === "/prompt_async") {
+            // Fire-and-forget: lahaut-ui's actual send path (confirmed from the
+            // deployed bundle — it does NOT wait on this call, it renders
+            // entirely off message.updated/message.part.updated SSE events).
+            // Errors can't be returned synchronously here; runPrompt already
+            // publishes an errored message.updated on failure instead of
+            // throwing silently, so the UI still sees a result either way.
+            void runPrompt(sessionID, agent, text, modelID).catch((e) => {
+              console.error(`[lahaut-harness] prompt_async ${sessionID} failed:`, e instanceof Error ? e.message : e);
+            });
+            return json({ ok: true });
+          }
+
+          const result = await runPrompt(sessionID, agent, text, modelID);
           return json(result);
         }
 

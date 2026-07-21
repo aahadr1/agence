@@ -28,15 +28,16 @@ export function abortSession(sessionID: string): boolean {
   return true;
 }
 
-export async function runPrompt(sessionID: string, agent: string, text: string): Promise<{ info: Message; parts: Part[] }> {
+export async function runPrompt(sessionID: string, agent: string, text: string, modelID?: string): Promise<{ info: Message; parts: Part[] }> {
   const now = Date.now();
+  const effectiveModel = modelID || process.env.LAHAUT_MODEL || "default";
   const userMessage: UserMessage = {
     id: newId("msg"),
     sessionID,
     role: "user",
     time: { created: now },
     agent,
-    model: { providerID: "anthropic", modelID: process.env.LAHAUT_MODEL || "default" },
+    model: { providerID: "anthropic", modelID: effectiveModel },
   };
   const userTextPart: TextPart = { id: newId("prt"), sessionID, messageID: userMessage.id, type: "text", text, time: { start: now, end: now } };
   await store.appendMessage(sessionID, userMessage, [userTextPart]);
@@ -49,7 +50,7 @@ export async function runPrompt(sessionID: string, agent: string, text: string):
     role: "assistant",
     time: { created: Date.now() },
     parentID: userMessage.id,
-    modelID: process.env.LAHAUT_MODEL || "default",
+    modelID: effectiveModel,
     providerID: "anthropic",
     mode: agent,
     path: { cwd: process.env.LAHAUT_WORKSPACE_DIR ?? "/opt/lahaut-workspace", root: process.env.LAHAUT_WORKSPACE_DIR ?? "/opt/lahaut-workspace" },
@@ -104,6 +105,7 @@ export async function runPrompt(sessionID: string, agent: string, text: string):
 
   const claudeResume = await store.getClaudeSessionId(sessionID);
   const options = agent === "admin" ? buildAdminOptions(claudeResume ?? undefined) : await buildLahautOptions(runtime, claudeResume ?? undefined);
+  if (modelID) options.model = modelID; // explicit per-request override (e.g. lahaut-ui's model selector)
 
   const q = query({ prompt: text, options });
   inFlight.set(sessionID, q);
