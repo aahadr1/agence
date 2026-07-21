@@ -53,6 +53,15 @@ rsync -avz -e "$RSYNC_SSH" \
   --exclude node_modules \
   "${ROOT}/vps/lahaut-agent/.opencode/" "${SSH_TARGET}:${WORKSPACE}/.opencode/"
 
+# lahaut-harness (Claude Agent SDK) discovers skills from .claude/skills/ —
+# a fixed convention path, not configurable — while the durable source of
+# truth stays .opencode/skills/ (same content OpenCode itself reads). Kept
+# in sync here so a skill edit only has to happen in one place.
+echo "→ Sync skills (.opencode/skills → .claude/skills, pour lahaut-harness)..."
+ssh_remote "mkdir -p '${WORKSPACE}/.claude/skills'"
+rsync -avz --delete -e "$RSYNC_SSH" \
+  "${ROOT}/vps/lahaut-agent/.opencode/skills/" "${SSH_TARGET}:${WORKSPACE}/.claude/skills/"
+
 echo "→ Sync setup..."
 # pm2-openleads.ecosystem.json excluded: the live VPS copy carries
 # TELEGRAM_BOT_TOKEN/TELEGRAM_ALLOWED_USER_IDS baked directly into its env

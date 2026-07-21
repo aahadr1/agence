@@ -58,13 +58,38 @@ The Agent SDK needs a genuine Anthropic-format endpoint — either
 that speaks the same wire protocol.
 
 This deployment uses the latter: `ANTHROPIC_BASE_URL=https://deepkey.top`
-with `DEEPKEY_CLAUDE_API_KEY` (a vendor Aaron has a direct, vetted
-relationship with — his call, not a default recommendation). Confirmed
-working 2026-07-21: a real prompt round-tripped through the full stack and
-came back with a genuine Anthropic-format error (`403 token quota is not
-enough`) — i.e. the wiring is correct, the account just needs credits
-topped up at deepkey.top. `env.example` documents both paths; don't assume
+(a vendor Aaron has a direct, vetted relationship with — his call, not a
+default recommendation). `env.example` documents both paths; don't assume
 either is configured without checking `/etc/lahaut-harness.env` on the VPS.
+
+**Per-key results (2026-07-21, via `scripts/test-deepkey-models.sh` +
+manual follow-up)** — `/etc/opencode.env` has several `DEEPKEY_*` keys;
+they are NOT interchangeable:
+
+- `DEEPKEY_GPT_API_KEY` — **currently configured, production.** Verified
+  clean across every test run (real responses, tool calls, exact-echo
+  prompts, repeated).
+- A replacement key Aaron provided for "Sonnet V2 and Opus" — **do not
+  use.** Reproducible bug: plain conversational prompts (no tool
+  needed) intermittently come back as if the model received a
+  placeholder string (`"执行工具任务"`, Chinese for "execute tool task")
+  instead of the actual text — confirmed 4/4 on repeated simple
+  prompts, while the identical harness code against `DEEPKEY_GPT_API_KEY`
+  was clean 3/3. Isolated to this specific key/gateway routing, not the
+  harness. Mistake made while investigating: this key was written over
+  the previous `DEEPKEY_SONNET_API_KEY` / `DEEPKEY_OPUS_API_KEY` values
+  in `/etc/opencode.env` without snapshotting the originals first, so
+  those two entries no longer hold the values that were confirmed
+  working earlier that day — only `DEEPKEY_GPT_API_KEY` is known-clean
+  right now.
+- `DEEPKEY_CLAUDE_API_KEY` — empty balance ($0.003), untested beyond that.
+- `DEEPKEY_GROK_API_KEY` — xAI Grok, not a Claude model; expected to not
+  work against an Anthropic-format request and doesn't.
+
+Re-run `scripts/test-deepkey-models.sh` after any key change on the VPS —
+it restores whatever was configured beforehand, but always verify the
+restore succeeded (`curl .../global/health`) rather than trusting the
+script's own echo.
 
 ## Layout
 

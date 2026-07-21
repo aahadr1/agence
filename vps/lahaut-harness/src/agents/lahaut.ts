@@ -53,7 +53,25 @@ export async function buildLahautOptions(runtime: SessionRuntime, resume?: strin
   return {
     cwd: WORKSPACE_DIR,
     systemPrompt: buildLahautSystemPrompt(),
-    tools: [], // no built-in Claude Code tools (Bash/Read/Edit/Grep/...) for the business agent
+    // Only the built-in Skill tool — no Bash/Read/Edit/Grep/etc for the
+    // business agent. Skill itself is needed to invoke the workspace's own
+    // skills (web-navigation, lead-scoring, lead-enrichment, lead-discovery),
+    // which live in .claude/skills/ (mirrored from .opencode/skills/ — see
+    // scripts/sync-workspace-skills.sh) since that's the fixed convention
+    // path the SDK discovers skills from; there's no configurable directory.
+    tools: ["Skill"],
+    // NOT 'all': that also enables every generic Claude-Code-bundled skill
+    // (security-review, simplify, update-config, keybindings-help, init,
+    // review, claude-api, run, loop, dataviz, deep-research,
+    // fewer-permission-prompts — confirmed via a live test) — none relevant
+    // to a business/prospection agent, several actively invite off-task
+    // behavior (e.g. "update-config" implies touching permission settings).
+    // Named list keeps only this workspace's own skills.
+    skills: ["lead-discovery", "lead-enrichment", "lead-scoring", "web-navigation"],
+    // Needed for skill discovery from .claude/skills/ under cwd. There's no
+    // .claude/settings.json or CLAUDE.md in the workspace (verified), so
+    // this doesn't pull in anything beyond the skills themselves.
+    settingSources: ["project"],
     mcpServers: { lahaut: mcpServer },
     // Deliberately NOT setting allowedTools here: the SDK auto-approves any
     // bare-listed tool name before canUseTool is ever consulted (confirmed
