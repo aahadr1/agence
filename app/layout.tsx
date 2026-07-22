@@ -1,5 +1,5 @@
-import type { Metadata } from "next";
-import { Fraunces, Geist, Geist_Mono } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { DM_Mono, Fraunces, Geist, Geist_Mono, Space_Grotesk } from "next/font/google";
 import Script from "next/script";
 import { AuthProvider } from "@/components/auth/auth-provider";
 import { ThemeProvider } from "@/components/theme/theme-provider";
@@ -22,19 +22,43 @@ const fraunces = Fraunces({
   axes: ["SOFT", "WONK", "opsz"],
 });
 
+const spaceGrotesk = Space_Grotesk({
+  variable: "--font-space-grotesk",
+  subsets: ["latin"],
+  weight: ["300", "400", "500", "600", "700"],
+});
+
+const dmMono = DM_Mono({
+  variable: "--font-dm-mono",
+  subsets: ["latin"],
+  weight: ["300", "400", "500"],
+});
+
 export const metadata: Metadata = {
   title: {
     default: "LaHaut Agent",
     template: "%s — LaHaut Agent",
   },
-  description: "Ton agent IA personnel — recherche, enrichit et qualifie des leads B2B en France. Connecté à OpenCode, accessible via web et Telegram.",
+  description: "LaHaut Agent — interface de travail IA généraliste, connectée à OpenCode.",
+  icons: {
+    icon: [
+      { url: "/icon.png", type: "image/png" },
+      { url: "/favicon.ico", sizes: "32x32" },
+    ],
+    apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
+  },
   openGraph: {
     title: "LaHaut Agent",
-    description: "Ton agent IA personnel — recherche, enrichit et qualifie des leads B2B en France.",
+    description: "Interface de travail IA généraliste, connectée à OpenCode.",
     siteName: "LaHaut Agent",
     locale: "fr_FR",
     type: "website",
   },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
 };
 
 export default function RootLayout({
@@ -48,7 +72,7 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body
         suppressHydrationWarning
-        className={`${geistSans.variable} ${geistMono.variable} ${fraunces.variable} antialiased`}
+        className={`${geistSans.variable} ${geistMono.variable} ${fraunces.variable} ${spaceGrotesk.variable} ${dmMono.variable} antialiased`}
       >
         <Script
           id="agence-theme-init"
