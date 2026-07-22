@@ -40,11 +40,9 @@ Agent OpenCode uniquement :
 
 ## Telegram
 
-Le bridge `openleads-telegram` parle a lahaut-harness sur `127.0.0.1:4098`
-(depuis la migration du 2026-07-21 — voir `vps/lahaut-harness/README.md`;
-`127.0.0.1:4096` reste OpenCode, gardé en secours mais plus dans la boucle)
+Le bridge `openleads-telegram` parle a OpenCode sur `127.0.0.1:4096`
 avec `OPENCODE_DIRECTORY=/opt/lahaut-workspace` et `OPENCODE_AGENT=lahaut`.
-lahaut-harness reste la source de verite des discussions; le bridge garde seulement
+OpenCode reste la source de verite des discussions; le bridge garde seulement
 `/opt/lahaut-workspace/data/telegram-sessions.json` pour mapper un chat Telegram
 vers une session OpenCode et `telegram-delivered.json` pour eviter les doublons.
 Les updates Telegram arrivent par webhook sur `lahautagent.lahautagency.fr`,
@@ -73,7 +71,7 @@ secret avec le placeholder vide du repo (sinon : bot qui crash-loop avec
 
 - `TELEGRAM_BOT_TOKEN`
 - `TELEGRAM_ALLOWED_USER_IDS`
-- `OPENCODE_URL=http://127.0.0.1:4098` (lahaut-harness)
+- `OPENCODE_URL=http://127.0.0.1:4096`
 - `OPENCODE_PUBLIC_URL=https://lahautagent.lahautagency.fr`
 - `OPENCODE_DIRECTORY=/opt/lahaut-workspace`
 - `OPENCODE_AGENT=lahaut`

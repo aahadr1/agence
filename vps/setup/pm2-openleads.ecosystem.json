@@ -23,7 +23,7 @@
       "autorestart": true,
       "max_restarts": 20,
       "env": {
-        "OPENCODE_URL": "http://127.0.0.1:4098",
+        "OPENCODE_URL": "http://127.0.0.1:4096",
         "OPENCODE_PUBLIC_URL": "https://lahautagent.lahautagency.fr",
         "OPENCODE_DIRECTORY": "/opt/lahaut-workspace",
         "OPENCODE_AGENT": "lahaut",
