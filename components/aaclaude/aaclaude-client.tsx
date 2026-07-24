@@ -39,6 +39,7 @@ type Activity = { name: string; input: string; output?: string; status: string }
 type TokenProgress = { inputTokens: number; outputTokens: number; thinkingTokens: number };
 type Message = { id: string; role: "user" | "assistant"; content: string; attachments?: Attachment[]; thinking?: string; activities?: Activity[]; createdAt: string; status?: string; error?: string; usage?: Usage | null; tokenProgress?: TokenProgress };
 type Session = { id: string; title: string; model: string; effort?: string; status: "idle" | "busy"; updatedAt: string; usage?: Usage | null; messages?: Message[] };
+type QueuedFollowup = { id: string; text: string; attachments: Attachment[] };
 type StreamEvent = { type: string; session?: Session; sessionID?: string; message?: Message; messageID?: string; patch?: Partial<Message>; usage?: Usage };
 type Capabilities = { version: string; slashCommands: string[]; tools: string[]; permissionMode: string; efforts: string[]; maxAttachments: number; maxAttachmentBytes: number };
 
@@ -82,6 +83,10 @@ const fileToBase64 = (file: File) => new Promise<string>((resolve, reject) => {
   reader.onerror = () => reject(reader.error || new Error("Lecture du fichier impossible"));
   reader.readAsDataURL(file);
 });
+
+const nextFollowupId = () => `fu_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+// Le bridge Mac renvoie ce message précis (409) quand un tour Claude est déjà en cours pour la conversation.
+const isBusyError = (message: string) => /d[ée]j[aà] en cours/i.test(message) || /already in progress|already running/i.test(message);
 
 function Markdown({ children }: { children: string }) {
   return <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
@@ -198,10 +203,13 @@ export function AaClaudeClient() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandIndex, setCommandIndex] = useState(0);
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const [followupQueue, setFollowupQueue] = useState<Record<string, QueuedFollowup[]>>({});
+  const flushingRef = useRef<Set<string>>(new Set());
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const active = useMemo(() => sessions.find((session) => session.id === activeId) || null, [sessions, activeId]);
+  const queuedFollowups = active ? followupQueue[active.id] || [] : [];
   const filteredSessions = useMemo(() => sessions.filter((session) => session.title.toLowerCase().includes(query.toLowerCase())), [query, sessions]);
   const lastMessageContent = active?.messages?.at(-1)?.content;
   const commandQuery = draft.startsWith("/") ? draft.slice(1).split(/\s/, 1)[0].toLowerCase() : "";
@@ -241,6 +249,12 @@ export function AaClaudeClient() {
         setSessions((current) => [{ ...current.find((session) => session.id === incoming.id), ...incoming }, ...current.filter((session) => session.id !== incoming.id)]);
       } else if (event.type === "session.deleted" && event.sessionID) {
         setSessions((current) => current.filter((session) => session.id !== event.sessionID));
+        setFollowupQueue((current) => {
+          if (!(event.sessionID as string in current)) return current;
+          const rest = { ...current };
+          delete rest[event.sessionID as string];
+          return rest;
+        });
       } else if (event.type === "message.created" && event.sessionID && event.message) {
         setSessions((current) => current.map((session) => session.id !== event.sessionID ? session : { ...session, messages: [...(session.messages || []), event.message!] }));
       } else if (event.type === "message.updated" && event.sessionID && event.messageID) {
@@ -299,20 +313,69 @@ export function AaClaudeClient() {
     }
     return false;
   };
+  // Tente d’envoyer immédiatement le message au bridge. Si Claude répond encore à un
+  // tour précédent, le bridge renvoie 409 "déjà en cours" : plutôt que de perdre le
+  // texte, on le mémorise dans la file d’attente de la conversation pour ne jamais
+  // silencieusement l’avaler.
+  const submitFollowup = useCallback(async (sessionId: string, model: string, text: string, followupAttachments: Attachment[]) => {
+    try {
+      await api(`sessions/${sessionId}/messages`, { method: "POST", body: JSON.stringify({ text, model, attachments: followupAttachments }) });
+      return true;
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "Envoi impossible";
+      if (isBusyError(message)) {
+        setFollowupQueue((current) => ({ ...current, [sessionId]: [...(current[sessionId] || []), { id: nextFollowupId(), text, attachments: followupAttachments }] }));
+        return false;
+      }
+      throw cause;
+    }
+  }, []);
   const send = async (event: FormEvent) => {
     event.preventDefault();
-    if (!active || (!draft.trim() && !attachments.length) || active.status === "busy" || uploading) return;
+    if (!active || (!draft.trim() && !attachments.length) || uploading) return;
     const text = draft.trim();
     setError(null);
     try {
       if (text.startsWith("/") && await runLocalCommand(text)) { setDraft(""); setCommandOpen(false); return; }
       const outgoingAttachments = attachments;
+      const sessionId = active.id;
+      const model = active.model;
       setDraft("");
       setAttachments([]);
       setCommandOpen(false);
-      await api(`sessions/${active.id}/messages`, { method: "POST", body: JSON.stringify({ text, model: active.model, attachments: outgoingAttachments }) });
+      await submitFollowup(sessionId, model, text, outgoingAttachments);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Envoi impossible"); }
   };
+  const removeQueuedFollowup = (sessionId: string, id: string) => {
+    setFollowupQueue((current) => ({ ...current, [sessionId]: (current[sessionId] || []).filter((item) => item.id !== id) }));
+  };
+  // Dès qu’une conversation redevient "idle" (le tour Claude précédent est terminé),
+  // on envoie automatiquement le prochain message en attente. C’est ce qui garantit
+  // qu’un followup tapé pendant que Claude répond finit toujours par partir, au lieu
+  // de rester bloqué sur l’erreur "conversation déjà en cours".
+  useEffect(() => {
+    for (const session of sessions) {
+      const queue = followupQueue[session.id];
+      if (!queue?.length) continue;
+      if (session.status !== "idle") continue;
+      if (flushingRef.current.has(session.id)) continue;
+      flushingRef.current.add(session.id);
+      const [head, ...rest] = queue;
+      setFollowupQueue((current) => ({ ...current, [session.id]: rest }));
+      api(`sessions/${session.id}/messages`, { method: "POST", body: JSON.stringify({ text: head.text, model: session.model, attachments: head.attachments }) })
+        .catch((cause) => {
+          const message = cause instanceof Error ? cause.message : "Envoi impossible";
+          if (isBusyError(message)) {
+            // Un nouveau tour a démarré entre notre lecture du statut et l’envoi : on remet
+            // le message en tête de file pour retenter dès le prochain retour à idle.
+            setFollowupQueue((current) => ({ ...current, [session.id]: [head, ...(current[session.id] || [])] }));
+          } else {
+            setError(message);
+          }
+        })
+        .finally(() => { flushingRef.current.delete(session.id); });
+    }
+  }, [sessions, followupQueue]);
   const stop = async () => { if (active) await api(`sessions/${active.id}/abort`, { method: "POST" }); };
   const setModel = async (model: string) => {
     if (!active) return;
@@ -425,6 +488,7 @@ export function AaClaudeClient() {
           <div className="relative mx-auto max-w-4xl">
             {showCommands && <div className="absolute bottom-[calc(100%+8px)] left-0 right-0 z-40 max-h-[min(420px,55vh)] overflow-y-auto rounded-xl border border-white/12 bg-[#202020] p-1.5 shadow-[0_20px_60px_rgba(0,0,0,0.55)]">{commandOptions.map((command, index) => <button key={command} type="button" onMouseDown={(event) => { event.preventDefault(); chooseCommand(command); }} onMouseEnter={() => setCommandIndex(index)} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left ${index === commandIndex ? "bg-white/10" : "hover:bg-white/7"}`}><span className="w-36 shrink-0 font-mono text-xs font-semibold text-[#f0f0f0]">{command}</span><span className="truncate text-xs text-[#999]">{commandDescriptions[command] || "Commande ou skill fourni par Claude Code"}</span></button>)}</div>}
             {error && <div className="mb-2 flex items-center justify-between rounded-md border border-red-400/20 bg-red-400/10 px-3 py-2 text-xs text-red-200"><span>{error}</span><button onClick={() => setError(null)}><X className="h-3.5 w-3.5" /></button></div>}
+            {queuedFollowups.length > 0 && <div className="mb-2 space-y-1.5">{queuedFollowups.map((item, index) => <div key={item.id} className="flex items-center gap-2 rounded-md border border-amber-400/20 bg-amber-400/10 px-3 py-2 text-xs text-amber-200"><Clock3 className="h-3.5 w-3.5 shrink-0" /><span className="min-w-0 flex-1 truncate">{index === 0 ? "Envoi dès que Claude a fini · " : "En attente · "}{item.text || `${item.attachments.length} fichier(s)`}</span><button type="button" onClick={() => removeQueuedFollowup(active.id, item.id)} className="shrink-0 text-amber-200/70 hover:text-white" aria-label="Retirer ce message de la file"><X className="h-3.5 w-3.5" /></button></div>)}</div>}
             <form onSubmit={send} className="rounded-xl border border-white/12 bg-[#1a1a1a] shadow-[0_10px_35px_rgba(0,0,0,0.25)] focus-within:border-white/25">
               <input ref={fileInputRef} type="file" multiple className="hidden" onChange={(event) => uploadFiles(event.target.files)} />
               {attachments.length > 0 && <div className="flex flex-wrap gap-2 border-b border-white/8 px-3 pt-3 pb-2">{attachments.map((file) => <span key={file.id} className="flex max-w-full items-center gap-1.5 rounded-md border border-white/10 bg-[#111] px-2 py-1.5 font-mono text-[10px] text-[#bbb]"><FileText className="h-3 w-3 shrink-0" /><span className="truncate">{file.name}</span><button type="button" onClick={() => setAttachments((current) => current.filter((item) => item.id !== file.id))} className="ml-1 text-[#777] hover:text-white" aria-label={`Retirer ${file.name}`}><X className="h-3 w-3" /></button></span>)}</div>}
@@ -434,8 +498,8 @@ export function AaClaudeClient() {
                 if (showCommands && event.key === "Escape") { event.preventDefault(); setCommandOpen(false); return; }
                 if (showCommands && event.key === "Enter" && !event.shiftKey) { event.preventDefault(); chooseCommand(commandOptions[commandIndex]); return; }
                 if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
-              }} disabled={active.status === "busy"} placeholder="Message Claude Code…  / pour les commandes" rows={2} className="min-h-[64px] w-full resize-none bg-transparent px-3.5 pt-3 text-sm leading-6 text-[#f2f2f2] outline-none placeholder:text-[#777] disabled:opacity-50" />
-              <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5"><div className="flex min-w-0 items-center gap-1"><button type="button" onClick={() => { setDraft((current) => current.startsWith("/") ? current : "/"); setCommandOpen(true); setCommandIndex(0); inputRef.current?.focus(); }} className={`rounded-md p-1.5 hover:bg-white/8 hover:text-white ${commandOpen ? "bg-white/8 text-white" : "text-[#aaa]"}`} title="Commandes Claude Code"><Plus className="h-4 w-4" /></button><button type="button" onClick={() => fileInputRef.current?.click()} disabled={uploading || attachments.length >= (capabilities?.maxAttachments || 5)} className="rounded-md p-1.5 text-[#aaa] hover:bg-white/8 hover:text-white disabled:opacity-40" title="Joindre des fichiers">{uploading ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Paperclip className="h-3.5 w-3.5" />}</button><span className="ml-1 hidden items-center gap-1.5 rounded-md border border-white/8 bg-[#202020] px-2 py-1 text-[10px] text-[#bbb] sm:flex"><Terminal className="h-3 w-3" />{capabilities?.tools.join(" · ") || "Outils"}</span></div><div className="flex items-center gap-2"><span className="hidden items-center gap-1.5 text-[10px] text-[#989898] sm:flex"><Check className="h-3 w-3 text-emerald-400" />Bypass permissions</span><button disabled={(!draft.trim() && !attachments.length) || active.status === "busy" || uploading} className="flex h-8 w-8 items-center justify-center rounded-md bg-[#ef4f78] text-white transition hover:bg-[#f46589] disabled:cursor-not-allowed disabled:bg-[#4b2a33] disabled:text-[#a57581]" title="Envoyer"><Send className="h-3.5 w-3.5" /></button></div></div>
+              }} placeholder="Message Claude Code…  / pour les commandes" rows={2} className="min-h-[64px] w-full resize-none bg-transparent px-3.5 pt-3 text-sm leading-6 text-[#f2f2f2] outline-none placeholder:text-[#777]" />
+              <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5"><div className="flex min-w-0 items-center gap-1"><button type="button" onClick={() => { setDraft((current) => current.startsWith("/") ? current : "/"); setCommandOpen(true); setCommandIndex(0); inputRef.current?.focus(); }} className={`rounded-md p-1.5 hover:bg-white/8 hover:text-white ${commandOpen ? "bg-white/8 text-white" : "text-[#aaa]"}`} title="Commandes Claude Code"><Plus className="h-4 w-4" /></button><button type="button" onClick={() => fileInputRef.current?.click()} disabled={uploading || attachments.length >= (capabilities?.maxAttachments || 5)} className="rounded-md p-1.5 text-[#aaa] hover:bg-white/8 hover:text-white disabled:opacity-40" title="Joindre des fichiers">{uploading ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Paperclip className="h-3.5 w-3.5" />}</button><span className="ml-1 hidden items-center gap-1.5 rounded-md border border-white/8 bg-[#202020] px-2 py-1 text-[10px] text-[#bbb] sm:flex"><Terminal className="h-3 w-3" />{capabilities?.tools.join(" · ") || "Outils"}</span></div><div className="flex items-center gap-2"><span className="hidden items-center gap-1.5 text-[10px] text-[#989898] sm:flex"><Check className="h-3 w-3 text-emerald-400" />Bypass permissions</span><button disabled={(!draft.trim() && !attachments.length) || uploading} className="flex h-8 w-8 items-center justify-center rounded-md bg-[#ef4f78] text-white transition hover:bg-[#f46589] disabled:cursor-not-allowed disabled:bg-[#4b2a33] disabled:text-[#a57581]" title="Envoyer"><Send className="h-3.5 w-3.5" /></button></div></div>
             </form>
             <div className="mt-2 flex items-center justify-between px-1 text-[10px] text-[#666]"><span className="flex items-center gap-1.5"><Clock3 className="h-3 w-3" />{active.usage?.durationMs ? `${Math.round(active.usage.durationMs / 1000)}s` : "Prêt"}</span><span>Claude Code {capabilities?.version || "…"} · DeepKey · {formatCost(active.usage?.totalCostUsd)}</span></div>
           </div>
