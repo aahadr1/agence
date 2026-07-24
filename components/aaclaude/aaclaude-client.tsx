@@ -36,7 +36,8 @@ type Model = { id: string; label: string };
 type Usage = { totalCostUsd?: number | null; durationMs?: number | null; modelUsage?: Record<string, { inputTokens?: number; outputTokens?: number; costUSD?: number }> };
 type Attachment = { id: string; name: string; path: string; size: number; type: string };
 type Activity = { name: string; input: string; output?: string; status: string };
-type Message = { id: string; role: "user" | "assistant"; content: string; attachments?: Attachment[]; thinking?: string; activities?: Activity[]; createdAt: string; status?: string; error?: string; usage?: Usage | null };
+type TokenProgress = { inputTokens: number; outputTokens: number; thinkingTokens: number };
+type Message = { id: string; role: "user" | "assistant"; content: string; attachments?: Attachment[]; thinking?: string; activities?: Activity[]; createdAt: string; status?: string; error?: string; usage?: Usage | null; tokenProgress?: TokenProgress };
 type Session = { id: string; title: string; model: string; effort?: string; status: "idle" | "busy"; updatedAt: string; usage?: Usage | null; messages?: Message[] };
 type StreamEvent = { type: string; session?: Session; sessionID?: string; message?: Message; messageID?: string; patch?: Partial<Message>; usage?: Usage };
 type Capabilities = { version: string; slashCommands: string[]; tools: string[]; permissionMode: string; efforts: string[]; maxAttachments: number; maxAttachmentBytes: number };
@@ -138,6 +139,10 @@ function AssistantTurn({ message }: { message: Message }) {
   const thought = message.thinking?.trim();
   const activities = message.activities || [];
   const hasVisibleProgress = Boolean(thought || activities.length || message.content);
+  const progress = message.tokenProgress;
+  const isThinking = message.status === "streaming" && progress && progress.thinkingTokens > 0;
+  const totalOutputTokens = progress ? progress.outputTokens + progress.thinkingTokens : 0;
+
   return <article className="group max-w-4xl">
     {message.status === "streaming" && !hasVisibleProgress && <DelayedThinkingIndicator />}
     {thought && <details className="group mb-4 text-sm" open={message.status === "streaming"}>
@@ -145,7 +150,13 @@ function AssistantTurn({ message }: { message: Message }) {
         <ChevronRight className="h-3.5 w-3.5 transition-transform group-open:rotate-90" />
         <span className="h-1.5 w-1.5 rounded-full bg-[#a9a9a9]" />
         <span>Thought</span>
-        {message.status === "streaming" && <span className="text-xs text-[#666]">en cours…</span>}
+        {isThinking && progress && (
+          <span className="flex items-center gap-2 rounded-md border border-amber-400/20 bg-amber-400/10 px-2 py-0.5 font-mono text-[10px] text-amber-300">
+            <Gauge className="h-3 w-3 animate-pulse" />
+            <span>{progress.thinkingTokens.toLocaleString()} tokens</span>
+          </span>
+        )}
+        {!isThinking && message.status === "streaming" && <span className="text-xs text-[#666]">en cours…</span>}
       </summary>
       <p className="ml-7 mt-2 max-w-3xl whitespace-pre-wrap text-[13px] leading-6 text-[#adadad]">{thought}</p>
     </details>}
@@ -153,6 +164,19 @@ function AssistantTurn({ message }: { message: Message }) {
     {(message.content || message.error || (message.status === "streaming" && hasVisibleProgress)) && <div className="pl-0 md:pl-7">
       <div className="text-[15px] leading-7 text-[#f1f1f1]"><Markdown>{message.content}</Markdown>{message.status === "streaming" && <span className="ml-1 inline-block h-4 w-1.5 animate-pulse bg-[#f5f5f5] align-middle" />}</div>
       {message.error && <p className="mt-3 rounded-md border border-red-400/20 bg-red-400/10 px-3 py-2 text-sm text-red-200">{message.error}</p>}
+      {progress && (progress.inputTokens > 0 || totalOutputTokens > 0) && (
+        <div className="mt-3 flex items-center gap-3 text-[10px] text-[#777]">
+          <span className="flex items-center gap-1.5">
+            <span className="text-[#999]">Input:</span>
+            <span className="font-mono text-[#aaa]">{progress.inputTokens.toLocaleString()}</span>
+          </span>
+          <span>·</span>
+          <span className="flex items-center gap-1.5">
+            <span className="text-[#999]">Output:</span>
+            <span className={`font-mono ${isThinking ? "text-amber-300" : "text-[#aaa]"}`}>{totalOutputTokens.toLocaleString()}</span>
+          </span>
+        </div>
+      )}
     </div>}
   </article>;
 }
