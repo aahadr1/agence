@@ -3,6 +3,9 @@
   "model": "opencode/deepseek-v4-flash-free",
   "small_model": "opencode/qwen3.6-plus-free",
   "default_agent": "lahaut",
+  "plugin": [
+    "opencode-mem"
+  ],
   "disabled_providers": [],
   "autoupdate": false,
   "share": "disabled",
@@ -14,31 +17,177 @@
     "prune": true,
     "reserved": 12000
   },
-  "instructions": ["AGENTS.md"],
+  "instructions": [
+    "AGENTS.md"
+  ],
   "permission": {
     "read": "allow",
     "edit": "allow",
     "glob": "allow",
     "grep": "allow",
     "list": "allow",
-    "bash": "allow",
+    "bash": "deny",
+    "external_directory": "deny",
     "webfetch": "allow",
     "websearch": "allow",
+    "pagespeed_score": "allow",
+    "save_lead": "allow",
+    "list_clients": "allow",
+    "schedule_task": "allow",
+    "list_scheduled_tasks": "allow",
+    "cancel_scheduled_task": "allow",
+    "macos_exec": "allow",
+    "macos_read": "allow",
+    "macos_write": "allow",
+    "macos_info": "allow",
+    "macos_browser": "allow",
     "task": "allow",
     "skill": {
       "*": "allow"
     },
-    "todowrite": "allow"
+    "todowrite": "allow",
+    "company_search": "allow",
+    "web_search": "allow",
+    "maps_scrape": "allow",
+    "web_fetch": "allow",
+    "website_contacts": "allow",
+    "find_contacts": "allow",
+    "mac_status": "allow",
+    "director_mandates": "allow",
+    "person_osint": "allow",
+    "mac_automate": "allow",
+    "current_datetime": "allow"
   },
   "agent": {
     "lahaut": {
-      "disable": false
+      "disable": false,
+      "permission": {
+        "read": "allow",
+        "edit": "allow",
+        "glob": "allow",
+        "grep": "allow",
+        "list": "allow",
+        "bash": "deny",
+        "external_directory": "deny",
+        "webfetch": "allow",
+        "websearch": "allow",
+        "pagespeed_score": "allow",
+        "save_lead": "allow",
+        "list_clients": "allow",
+        "schedule_task": "allow",
+        "list_scheduled_tasks": "allow",
+        "cancel_scheduled_task": "allow",
+        "task": {
+          "*": "deny",
+          "researcher": "allow",
+          "enricher": "allow",
+          "osint": "allow"
+        },
+        "skill": {
+          "*": "allow"
+        },
+        "todowrite": "allow",
+        "company_search": "allow",
+        "web_search": "allow",
+        "maps_scrape": "allow",
+        "web_fetch": "allow",
+        "website_contacts": "allow",
+        "find_contacts": "allow",
+        "mac_status": "allow",
+        "director_mandates": "allow",
+        "person_osint": "allow",
+        "mac_automate": "allow",
+        "current_datetime": "allow"
+      }
+    },
+    "admin": {
+      "disable": false,
+      "permission": {
+        "read": "allow",
+        "edit": "allow",
+        "glob": "allow",
+        "grep": "allow",
+        "list": "allow",
+        "bash": "allow",
+        "external_directory": "allow",
+        "webfetch": "allow",
+        "websearch": "allow",
+        "task": "allow",
+        "skill": {
+          "*": "allow"
+        },
+        "todowrite": "allow",
+        "company_search": "allow",
+        "web_search": "allow",
+        "maps_scrape": "allow",
+        "web_fetch": "allow",
+        "website_contacts": "allow",
+        "find_contacts": "allow",
+        "mac_status": "allow",
+        "save_lead": "allow",
+        "list_clients": "allow",
+        "pagespeed_score": "allow",
+        "schedule_task": "allow",
+        "list_scheduled_tasks": "allow",
+        "cancel_scheduled_task": "allow",
+        "macos_exec": "allow",
+        "macos_read": "allow",
+        "macos_write": "allow",
+        "macos_info": "allow",
+        "macos_browser": "allow",
+        "director_mandates": "allow",
+        "person_osint": "allow",
+        "mac_automate": "allow",
+        "current_datetime": "allow"
+      }
+    },
+    "local": {
+      "disable": false,
+      "permission": {
+        "read": "allow",
+        "edit": "allow",
+        "glob": "allow",
+        "grep": "allow",
+        "list": "allow",
+        "bash": "allow",
+        "external_directory": "allow",
+        "webfetch": "allow",
+        "websearch": "allow",
+        "macos_exec": "allow",
+        "macos_read": "allow",
+        "macos_write": "allow",
+        "macos_info": "allow",
+        "macos_browser": "allow",
+        "task": "allow",
+        "skill": {
+          "*": "allow"
+        },
+        "todowrite": "allow",
+        "company_search": "allow",
+        "web_search": "allow",
+        "maps_scrape": "allow",
+        "web_fetch": "allow",
+        "website_contacts": "allow",
+        "find_contacts": "allow",
+        "mac_status": "allow",
+        "save_lead": "allow",
+        "list_clients": "allow",
+        "pagespeed_score": "allow",
+        "schedule_task": "allow",
+        "list_scheduled_tasks": "allow",
+        "cancel_scheduled_task": "allow",
+        "director_mandates": "allow",
+        "person_osint": "allow",
+        "mac_automate": "allow",
+        "current_datetime": "allow"
+      }
     },
     "build": {
       "permission": {
         "webfetch": "allow",
         "websearch": "allow",
-        "bash": "allow"
+        "bash": "deny",
+        "external_directory": "deny"
       }
     },
     "plan": {
@@ -64,9 +213,26 @@
       }
     },
     "deepseek": {
+      "models": {
+        "deepseek-v4-pro": {},
+        "deepseek-v4-flash": {},
+        "deepseek-reasoner": {},
+        "deepseek-chat": {}
+      },
       "options": {
         "apiKey": "{env:DEEPSEEK_API_KEY}",
         "baseURL": "https://api.deepseek.com/v1",
+        "timeout": 600000,
+        "chunkTimeout": 60000
+      }
+    },
+    "google": {
+      "whitelist": [
+        "gemma-3-27b-it",
+        "gemini-2.5-flash"
+      ],
+      "options": {
+        "apiKey": "{env:GEMINI_API_KEY}",
         "timeout": 600000,
         "chunkTimeout": 60000
       }
